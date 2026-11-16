@@ -8,6 +8,13 @@ package(default_visibility = ["//iamf:__subpackages__"])
 cc_library(
     name = "macros",
     hdrs = ["macros.h"],
+    # When all files in a package are migrated to ABSL_RETURN_IF_ERROR, remove its entry.
+    visibility = [
+        "//iamf/api:__subpackages__",
+        "//iamf/cli:__subpackages__",
+        "//iamf/common:__subpackages__",
+        "//iamf/obu:__subpackages__",
+    ],
     deps = ["@abseil-cpp//absl/status:status_macros"],
 )
 
