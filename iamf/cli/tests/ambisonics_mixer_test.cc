@@ -169,6 +169,80 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_mode = kAmbisonicsModeMono,
         }));
 
+INSTANTIATE_TEST_SUITE_P(
+    BestPracticeForOrder4IsAlwaysMono, MakeFromPresetParameterizedTest,
+    testing::Values(
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdLpcm,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForOrder4,
+            .expected_mode = kAmbisonicsModeMono,
+        },
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdOpus,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForOrder4,
+            .expected_mode = kAmbisonicsModeMono,
+        }));
+
+INSTANTIATE_TEST_SUITE_P(
+    BestPracticeForHorizontalOrder1IsAlwaysMono,
+    MakeFromPresetParameterizedTest,
+    testing::Values(
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdLpcm,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder1,
+            .expected_mode = kAmbisonicsModeMono,
+        },
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdOpus,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder1,
+            .expected_mode = kAmbisonicsModeMono,
+        }));
+
+INSTANTIATE_TEST_SUITE_P(
+    BestPracticeForHorizontalOrder2IsAlwaysMono,
+    MakeFromPresetParameterizedTest,
+    testing::Values(
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdLpcm,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder2,
+            .expected_mode = kAmbisonicsModeMono,
+        },
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdOpus,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder2,
+            .expected_mode = kAmbisonicsModeMono,
+        }));
+
+INSTANTIATE_TEST_SUITE_P(
+    BestPracticeForHorizontalOrder3IsAlwaysMono,
+    MakeFromPresetParameterizedTest,
+    testing::Values(
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdLpcm,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder3,
+            .expected_mode = kAmbisonicsModeMono,
+        },
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdOpus,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder3,
+            .expected_mode = kAmbisonicsModeMono,
+        }));
+
+INSTANTIATE_TEST_SUITE_P(
+    BestPracticeForHorizontalOrder4IsAlwaysMono,
+    MakeFromPresetParameterizedTest,
+    testing::Values(
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdLpcm,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder4,
+            .expected_mode = kAmbisonicsModeMono,
+        },
+        MakeFromPresetTestCase{
+            .codec_id = kCodecIdOpus,
+            .preset = AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder4,
+            .expected_mode = kAmbisonicsModeMono,
+        }));
+
 TEST(MakeFromAmbisonicsConfigTest, WrapsInputConfig) {
   // Create an arbitrary config.
   auto mixed_order_mono_config = AmbisonicsMonoConfig::Create(
@@ -265,6 +339,55 @@ TEST(GetInputLabels, ReturnsLabelsForOrder3) {
   EXPECT_THAT(mixer.GetInputLabels(),
               ElementsAre(kA0, kA1, kA2, kA3, kA4, kA5, kA6, kA7, kA8, kA9,
                           kA10, kA11, kA12, kA13, kA14, kA15));
+}
+
+TEST(GetInputLabels, ReturnsLabelsForOrder4) {
+  auto mixer = AmbisonicsMixer::MakeFromPreset(
+      CodecConfig::kCodecIdOpus,
+      AmbisonicsMixer::Preset::kBestPracticeForOrder4, kSamplesPerFrame);
+
+  EXPECT_THAT(mixer.GetInputLabels(),
+              ElementsAre(kA0, kA1, kA2, kA3, kA4, kA5, kA6, kA7, kA8, kA9,
+                          kA10, kA11, kA12, kA13, kA14, kA15, kA16, kA17, kA18,
+                          kA19, kA20, kA21, kA22, kA23, kA24));
+}
+
+TEST(GetInputLabels, ReturnsLabelsForHorizontalOrder1) {
+  auto mixer = AmbisonicsMixer::MakeFromPreset(
+      CodecConfig::kCodecIdOpus,
+      AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder1,
+      kSamplesPerFrame);
+
+  EXPECT_THAT(mixer.GetInputLabels(), ElementsAre(kA0, kA1, kA3));
+}
+
+TEST(GetInputLabels, ReturnsLabelsForHorizontalOrder2) {
+  auto mixer = AmbisonicsMixer::MakeFromPreset(
+      CodecConfig::kCodecIdOpus,
+      AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder2,
+      kSamplesPerFrame);
+
+  EXPECT_THAT(mixer.GetInputLabels(), ElementsAre(kA0, kA1, kA3, kA4, kA8));
+}
+
+TEST(GetInputLabels, ReturnsLabelsForHorizontalOrder3) {
+  auto mixer = AmbisonicsMixer::MakeFromPreset(
+      CodecConfig::kCodecIdOpus,
+      AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder3,
+      kSamplesPerFrame);
+
+  EXPECT_THAT(mixer.GetInputLabels(),
+              ElementsAre(kA0, kA1, kA3, kA4, kA8, kA9, kA15));
+}
+
+TEST(GetInputLabels, ReturnsLabelsForHorizontalOrder4) {
+  auto mixer = AmbisonicsMixer::MakeFromPreset(
+      CodecConfig::kCodecIdOpus,
+      AmbisonicsMixer::Preset::kBestPracticeForHorizontalOrder4,
+      kSamplesPerFrame);
+
+  EXPECT_THAT(mixer.GetInputLabels(),
+              ElementsAre(kA0, kA1, kA3, kA4, kA8, kA9, kA15, kA16, kA24));
 }
 
 }  // namespace
