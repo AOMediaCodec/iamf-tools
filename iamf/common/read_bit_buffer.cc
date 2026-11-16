@@ -30,9 +30,9 @@
 #include "absl/log/absl_log.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
-#include "iamf/common/utils/macros.h"
 #include "iamf/obu/types.h"
 
 namespace iamf_tools {
@@ -126,10 +126,10 @@ absl::Status AccumulateUleb128OrIso14496_1Internal(
   bool terminal_block = false;
   encoded_size = 0;
   for (int i = 0; i < kMaxLeb128Size; ++i) {
-    RETURN_IF_NOT_OK(rb.ReadUnsignedLiteral(8, byte));
+    ABSL_RETURN_IF_ERROR(rb.ReadUnsignedLiteral(8, byte));
     encoded_size++;
-    RETURN_IF_NOT_OK(AccumulateUleb128Byte(accumulator, max_output, byte, i,
-                                           terminal_block, accumulated_value));
+    ABSL_RETURN_IF_ERROR(AccumulateUleb128Byte(
+        accumulator, max_output, byte, i, terminal_block, accumulated_value));
 
     if (terminal_block) {
       break;
@@ -154,7 +154,7 @@ absl::Status ReadBitBuffer::ReadUnsignedLiteral(const int num_bits,
 absl::Status ReadBitBuffer::ReadUnsignedLiteral(const int num_bits,
                                                 uint32_t& output) {
   uint64_t value;
-  RETURN_IF_NOT_OK(ReadUnsignedLiteralInternal(num_bits, 32, value));
+  ABSL_RETURN_IF_ERROR(ReadUnsignedLiteralInternal(num_bits, 32, value));
   output = static_cast<uint32_t>(value);
   return absl::OkStatus();
 }
@@ -162,7 +162,7 @@ absl::Status ReadBitBuffer::ReadUnsignedLiteral(const int num_bits,
 absl::Status ReadBitBuffer::ReadUnsignedLiteral(const int num_bits,
                                                 uint16_t& output) {
   uint64_t value;
-  RETURN_IF_NOT_OK(ReadUnsignedLiteralInternal(num_bits, 16, value));
+  ABSL_RETURN_IF_ERROR(ReadUnsignedLiteralInternal(num_bits, 16, value));
   output = static_cast<uint16_t>(value);
   return absl::OkStatus();
 }
@@ -170,7 +170,7 @@ absl::Status ReadBitBuffer::ReadUnsignedLiteral(const int num_bits,
 absl::Status ReadBitBuffer::ReadUnsignedLiteral(const int num_bits,
                                                 uint8_t& output) {
   uint64_t value;
-  RETURN_IF_NOT_OK(ReadUnsignedLiteralInternal(num_bits, 8, value));
+  ABSL_RETURN_IF_ERROR(ReadUnsignedLiteralInternal(num_bits, 8, value));
   output = static_cast<uint8_t>(value);
   return absl::OkStatus();
 }
@@ -178,7 +178,7 @@ absl::Status ReadBitBuffer::ReadUnsignedLiteral(const int num_bits,
 // Reads a standard int16_t in two's complement form from the read buffer.
 absl::Status ReadBitBuffer::ReadSigned16(int16_t& output) {
   uint64_t value;
-  RETURN_IF_NOT_OK(ReadUnsignedLiteral(16, value));
+  ABSL_RETURN_IF_ERROR(ReadUnsignedLiteral(16, value));
   output = static_cast<int16_t>(value) & 0xffff;
   return absl::OkStatus();
 }
@@ -186,7 +186,7 @@ absl::Status ReadBitBuffer::ReadSigned16(int16_t& output) {
 // Reads an 8-bit signed integer in two's complement form from the read buffer.
 absl::Status ReadBitBuffer::ReadSigned8(int8_t& output) {
   uint64_t value;
-  RETURN_IF_NOT_OK(ReadUnsignedLiteral(8, value));
+  ABSL_RETURN_IF_ERROR(ReadUnsignedLiteral(8, value));
   output = static_cast<int8_t>(value);
   return absl::OkStatus();
 }
@@ -194,7 +194,7 @@ absl::Status ReadBitBuffer::ReadSigned8(int8_t& output) {
 // Reads a 9-bit signed integer in two's complement form from the read buffer.
 absl::Status ReadBitBuffer::ReadSigned9(int16_t& output) {
   uint64_t value;
-  RETURN_IF_NOT_OK(ReadUnsignedLiteral(9, value));
+  ABSL_RETURN_IF_ERROR(ReadUnsignedLiteral(9, value));
   // Sign extend from 9 bits to 16 bits.
   if (value & 0x100) {
     output = static_cast<int16_t>(value | 0xfe00);
@@ -211,7 +211,7 @@ absl::Status ReadBitBuffer::ReadString(std::string& output) {
   output = "";
   for (int i = 0; i < kIamfMaxStringSize; i++) {
     uint8_t byte;
-    RETURN_IF_NOT_OK(ReadUnsignedLiteral(8, byte));
+    ABSL_RETURN_IF_ERROR(ReadUnsignedLiteral(8, byte));
     if (byte == '\0') {
       return absl::OkStatus();
     }
@@ -279,7 +279,7 @@ absl::Status ReadBitBuffer::ReadUint8Span(absl::Span<uint8_t> output) {
         continue;
       }
     }
-    RETURN_IF_NOT_OK(ReadUnsignedLiteral(8, output[num_read]));
+    ABSL_RETURN_IF_ERROR(ReadUnsignedLiteral(8, output[num_read]));
     ++num_read;
   }
   return absl::OkStatus();
@@ -287,7 +287,7 @@ absl::Status ReadBitBuffer::ReadUint8Span(absl::Span<uint8_t> output) {
 
 absl::Status ReadBitBuffer::ReadBoolean(bool& output) {
   uint64_t bit;
-  RETURN_IF_NOT_OK(ReadUnsignedLiteral(1, bit));
+  ABSL_RETURN_IF_ERROR(ReadUnsignedLiteral(1, bit));
   output = static_cast<bool>(bit);
   return absl::OkStatus();
 }
@@ -349,7 +349,7 @@ absl::Status ReadBitBuffer::Seek(const int64_t position) {
   const int64_t num_bytes = std::min(static_cast<int64_t>(bit_buffer_.size()),
                                      source_size_bits_ / 8 - starting_byte);
 
-  RETURN_IF_NOT_OK(LoadBytesToBuffer(starting_byte, num_bytes));
+  ABSL_RETURN_IF_ERROR(LoadBytesToBuffer(starting_byte, num_bytes));
 
   // Update other bookkeeping data.
   buffer_bit_offset_ = position % 8;
@@ -386,7 +386,7 @@ absl::Status ReadBitBuffer::ReadUnsignedLiteralInternal(const int num_bits,
   }
 
   // Now at least one bit is needed, make sure the buffer has some data in it.
-  RETURN_IF_NOT_OK(Seek(Tell()));
+  ABSL_RETURN_IF_ERROR(Seek(Tell()));
   int64_t remaining_bits_to_read = num_bits;
   const int64_t expected_final_position = Tell() + remaining_bits_to_read;
 
@@ -410,7 +410,7 @@ absl::Status ReadBitBuffer::ReadUnsignedLiteralInternal(const int num_bits,
   // Read consecutive complete bytes.
   while (remaining_bits_to_read >= 8) {
     // Make sure the reading position has some buffer to read if possible.
-    RETURN_IF_NOT_OK(Seek(Tell()));
+    ABSL_RETURN_IF_ERROR(Seek(Tell()));
 
     // Read as much as possible from the buffer.
     int64_t num_bits_from_buffer =
@@ -426,7 +426,7 @@ absl::Status ReadBitBuffer::ReadUnsignedLiteralInternal(const int num_bits,
   // Read the final several bits in the last byte.
   int64_t num_bits_in_final_byte = expected_final_position % 8;
   remaining_bits_to_read -= num_bits_in_final_byte;
-  RETURN_IF_NOT_OK(Seek(Tell()));
+  ABSL_RETURN_IF_ERROR(Seek(Tell()));
   ReadUnsignedLiteralBits(bit_buffer_, buffer_size_bits_, buffer_bit_offset_,
                           num_bits_in_final_byte, output);
   ABSL_CHECK_EQ(remaining_bits_to_read, 0) << remaining_bits_to_read;

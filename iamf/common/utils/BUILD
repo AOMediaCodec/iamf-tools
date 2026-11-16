@@ -12,7 +12,6 @@ cc_library(
     visibility = [
         "//iamf/api:__subpackages__",
         "//iamf/cli:__subpackages__",
-        "//iamf/common:__subpackages__",
         "//iamf/obu:__subpackages__",
     ],
     deps = ["@abseil-cpp//absl/status:status_macros"],

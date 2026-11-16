@@ -51,8 +51,8 @@ cc_library(
     srcs = ["q_format_or_floating_point.cc"],
     hdrs = ["q_format_or_floating_point.h"],
     deps = [
-        "//iamf/common/utils:macros",
         "//iamf/common/utils:numeric_utils",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
     ],
 )
@@ -62,13 +62,13 @@ cc_library(
     srcs = ["read_bit_buffer.cc"],
     hdrs = ["read_bit_buffer.h"],
     deps = [
-        "//iamf/common/utils:macros",
         "//iamf/obu:types",
         "@abseil-cpp//absl/functional:any_invocable",
         "@abseil-cpp//absl/log:absl_check",
         "@abseil-cpp//absl/log:absl_log",
         "@abseil-cpp//absl/memory",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
     ],
@@ -80,10 +80,10 @@ cc_library(
     hdrs = ["write_bit_buffer.h"],
     deps = [
         ":leb_generator",
-        "//iamf/common/utils:macros",
         "//iamf/obu:types",
         "@abseil-cpp//absl/log:absl_log",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
     ],
