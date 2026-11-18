@@ -38,7 +38,13 @@ auto kApiOutputToInternalProfileVersionPairs = ::testing::Values(
     ProfileVersionPair(api::ProfileVersion::kIamfBaseProfile,
                        ProfileVersion::kIamfBaseProfile),
     ProfileVersionPair(api::ProfileVersion::kIamfBaseEnhancedProfile,
-                       ProfileVersion::kIamfBaseEnhancedProfile));
+                       ProfileVersion::kIamfBaseEnhancedProfile),
+    ProfileVersionPair(api::ProfileVersion::kIamfBaseAdvancedProfile,
+                       ProfileVersion::kIamfBaseAdvancedProfile),
+    ProfileVersionPair(api::ProfileVersion::kIamfAdvanced1Profile,
+                       ProfileVersion::kIamfAdvanced1Profile),
+    ProfileVersionPair(api::ProfileVersion::kIamfAdvanced2Profile,
+                       ProfileVersion::kIamfAdvanced2Profile));
 
 TEST_P(ApiToInternalType_ProfileVersion,
        ConvertsOutputProfileVersionToInternalProfileVersion) {
