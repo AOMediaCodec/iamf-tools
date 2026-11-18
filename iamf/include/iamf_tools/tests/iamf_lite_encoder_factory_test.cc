@@ -326,6 +326,13 @@ INSTANTIATE_TEST_SUITE_P(
             .num_channels = 4,
         },
         OneElementEncoderLayoutTestCase{
+            .test_name = "AmbisonicSphericalOrder3_Opus",
+            .use_opus = true,
+            .audio_element_type =
+                api::AudioElementType::kAmbisonicSphericalOrder3,
+            .num_channels = 16,
+        },
+        OneElementEncoderLayoutTestCase{
             .test_name = "AmbisonicHorizontalOrder2_Opus",
             .use_opus = true,
             .audio_element_type =

@@ -13,12 +13,14 @@
 #define CLI_IAMF_LITE_ENCODER_FACTORY_UTILS_H_
 
 #include <cstdint>
+#include <list>
 #include <memory>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/codec/encoder_base.h"
+#include "iamf/cli/downmixer.h"
 #include "iamf/include/iamf_tools/iamf_tools_encoder_api_types.h"
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/ia_sequence_header.h"
@@ -58,17 +60,20 @@ absl::StatusOr<CodecConfigObu> CreatePcmCodecConfigObu(
     api::PcmSampleRate sample_rate, DecodedUleb128 codec_config_id,
     DecodedUleb128 num_samples_per_frame);
 
-/*!\brief Creates an `AudioElementWithData` for `audio_element_type`.
+/*!\brief Creates an `AudioElementWithData` and any required down-mixers for
+ *        `audio_element_type`.
  *
  * \param audio_element_type Scene-based or channel-based layout type.
  * \param audio_element_id ID to assign to the created `AudioElementObu`.
  * \param codec_config_obu Associated `CodecConfigObu`. Must outlive the
  *        returned `AudioElementWithData`.
+ * \param down_mixers Output list of down-mixers needed to transform input
+ *        channels into substreams (e.g. for projection-mode Ambisonics).
  * \return `AudioElementWithData` on success, or a specific status on failure.
  */
 absl::StatusOr<AudioElementWithData> CreateAudioElementWithData(
     api::AudioElementType audio_element_type, DecodedUleb128 audio_element_id,
-    const CodecConfigObu& codec_config_obu);
+    const CodecConfigObu& codec_config_obu, std::list<DownMixer>& down_mixers);
 
 /*!\brief Creates and initializes encoders for all substreams in
  *        `audio_element`.

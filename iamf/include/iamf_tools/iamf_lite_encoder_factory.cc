@@ -11,11 +11,14 @@
  */
 #include "iamf/include/iamf_tools/iamf_lite_encoder_factory.h"
 
+#include <list>
 #include <memory>
 #include <utility>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/log/absl_log.h"
 #include "iamf/cli/descriptor_obus.h"
+#include "iamf/cli/downmixer.h"
 #include "iamf/cli/downmixer_manager.h"
 #include "iamf/cli/iamf_components.h"
 #include "iamf/cli/iamf_encoder.h"
@@ -46,8 +49,9 @@ CreateOneElementIamfEncoderFromCodecConfig(
       codec_config_obus->emplace(kCodecConfigId, std::move(codec_config_obu));
   const CodecConfigObu& stored_codec_config = codec_config_iter->second;
 
+  std::list<DownMixer> down_mixers;
   auto audio_element = CreateAudioElementWithData(
-      audio_element_type, kAudioElementId, stored_codec_config);
+      audio_element_type, kAudioElementId, stored_codec_config, down_mixers);
   if (!audio_element.ok()) {
     ABSL_LOG(ERROR) << "Failed to create AudioElementWithData: "
                     << audio_element.status();
@@ -57,6 +61,20 @@ CreateOneElementIamfEncoderFromCodecConfig(
   auto audio_elements = std::make_unique<DescriptorObus::AudioElementsById>();
   const auto [audio_element_iter, unused_element_inserted] =
       audio_elements->emplace(kAudioElementId, *std::move(audio_element));
+
+  absl::flat_hash_map<DecodedUleb128, DownmixerManager::DownmixingConfig>
+      id_to_downmixing_config;
+  id_to_downmixing_config.emplace(
+      kAudioElementId,
+      DownmixerManager::DownmixingConfig{
+          .down_mixers = std::move(down_mixers),
+          .substream_id_to_labels =
+              audio_element_iter->second.substream_id_to_labels,
+          .label_to_output_gain =
+              audio_element_iter->second.label_to_output_gain,
+      });
+  auto downmixer_manager =
+      DownmixerManager::Make(std::move(id_to_downmixing_config));
 
   auto substream_id_to_encoder =
       CreateSubstreamEncoders(audio_element_iter->second, stored_codec_config);
@@ -77,8 +95,6 @@ CreateOneElementIamfEncoderFromCodecConfig(
   mix_presentation_obus.push_back(*std::move(mix_presentation_obu));
 
   const auto loudness_calculator_factory = CreateLoudnessCalculatorFactory();
-  auto downmixer_manager =
-      DownmixerManager::MakeForPassthrough(*audio_elements);
   auto iamf_encoder = IamfEncoder::CreateFromObus(
       MakeIaSequenceHeaderObu(audio_element_type), std::move(codec_config_obus),
       std::move(audio_elements), std::move(mix_presentation_obus),

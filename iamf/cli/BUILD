@@ -473,7 +473,11 @@ cc_library(
     srcs = ["iamf_lite_encoder_factory_utils.cc"],
     hdrs = ["iamf_lite_encoder_factory_utils.h"],
     deps = [
+        ":ambisonics_mixer",
         ":audio_element_with_data",
+        ":channel_label",
+        ":downmixer",
+        ":downmixer_factory",
         ":obu_with_data_generator",
         "//iamf/cli/codec:encoder_base",
         "//iamf/cli/codec:lpcm_encoder",
@@ -499,7 +503,6 @@ cc_library(
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
-        "@abseil-cpp//absl/types:span",
         "@opus",
     ],
 )

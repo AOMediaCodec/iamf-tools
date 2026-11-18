@@ -12,6 +12,7 @@
 #include "iamf/cli/iamf_lite_encoder_factory_utils.h"
 
 #include <cstdint>
+#include <list>
 #include <variant>
 
 #include "absl/status/status.h"
@@ -19,6 +20,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "iamf/cli/channel_label.h"
+#include "iamf/cli/downmixer.h"
 #include "iamf/include/iamf_tools/iamf_tools_encoder_api_types.h"
 #include "iamf/obu/ambisonics_config.h"
 #include "iamf/obu/audio_element.h"
@@ -156,16 +158,18 @@ TEST(CreateAudioElementWithData,
   const auto codec_config_obu = CreatePcmCodecConfigObu(
       PcmSampleRate::k48kHz, kCodecConfigId, kNumSamplesPerFrame);
   ASSERT_THAT(codec_config_obu, IsOk());
+  std::list<DownMixer> down_mixers;
 
-  const auto audio_element =
-      CreateAudioElementWithData(AudioElementType::kAmbisonicSphericalOrder1,
-                                 kAudioElementId, *codec_config_obu);
+  const auto audio_element = CreateAudioElementWithData(
+      AudioElementType::kAmbisonicSphericalOrder1, kAudioElementId,
+      *codec_config_obu, down_mixers);
 
   ASSERT_THAT(audio_element, IsOk());
   EXPECT_EQ(audio_element->obu.GetAudioElementId(), kAudioElementId);
   EXPECT_EQ(audio_element->obu.GetCodecConfigId(), kCodecConfigId);
   EXPECT_EQ(audio_element->obu.GetAudioElementType(),
             AudioElementObu::kAudioElementSceneBased);
+  EXPECT_EQ(down_mixers.size(), 1);
   EXPECT_THAT(audio_element->substream_id_to_labels,
               UnorderedElementsAre(Pair(0, ElementsAre(ChannelLabel::kA0)),
                                    Pair(1, ElementsAre(ChannelLabel::kA1)),
@@ -174,16 +178,38 @@ TEST(CreateAudioElementWithData,
 }
 
 TEST(CreateAudioElementWithData,
+     CreatesThirdOrderSphericalAmbisonicsWithProjectionConfigForOpus) {
+  const auto codec_config_obu =
+      CreateOpusCodecConfigObu(kCodecConfigId, kNumSamplesPerFrame);
+  ASSERT_THAT(codec_config_obu, IsOk());
+  std::list<DownMixer> down_mixers;
+
+  const auto audio_element = CreateAudioElementWithData(
+      AudioElementType::kAmbisonicSphericalOrder3, kAudioElementId,
+      *codec_config_obu, down_mixers);
+
+  ASSERT_THAT(audio_element, IsOk());
+  EXPECT_EQ(down_mixers.size(), 1);
+  const auto& ambisonics_config =
+      std::get<AmbisonicsConfig>(audio_element->obu.config_);
+  ASSERT_TRUE(std::holds_alternative<AmbisonicsProjectionConfig>(
+      ambisonics_config.ambisonics_config));
+  EXPECT_EQ(audio_element->substream_id_to_labels.size(), 8);
+}
+
+TEST(CreateAudioElementWithData,
      CreatesFirstOrderHorizontalAmbisonicsWithInactiveAcn2) {
   const auto codec_config_obu = CreatePcmCodecConfigObu(
       PcmSampleRate::k48kHz, kCodecConfigId, kNumSamplesPerFrame);
   ASSERT_THAT(codec_config_obu, IsOk());
+  std::list<DownMixer> down_mixers;
 
-  const auto audio_element =
-      CreateAudioElementWithData(AudioElementType::kAmbisonicHorizontalOrder1,
-                                 kAudioElementId, *codec_config_obu);
+  const auto audio_element = CreateAudioElementWithData(
+      AudioElementType::kAmbisonicHorizontalOrder1, kAudioElementId,
+      *codec_config_obu, down_mixers);
 
   ASSERT_THAT(audio_element, IsOk());
+  EXPECT_EQ(down_mixers.size(), 1);
   EXPECT_THAT(audio_element->substream_id_to_labels,
               UnorderedElementsAre(Pair(0, ElementsAre(ChannelLabel::kA0)),
                                    Pair(1, ElementsAre(ChannelLabel::kA1)),
@@ -203,11 +229,14 @@ TEST(CreateAudioElementWithData,
   const auto codec_config_obu = CreatePcmCodecConfigObu(
       PcmSampleRate::k48kHz, kCodecConfigId, kNumSamplesPerFrame);
   ASSERT_THAT(codec_config_obu, IsOk());
+  std::list<DownMixer> down_mixers;
 
   const auto audio_element = CreateAudioElementWithData(
-      AudioElementType::kLayoutStereo, kAudioElementId, *codec_config_obu);
+      AudioElementType::kLayoutStereo, kAudioElementId, *codec_config_obu,
+      down_mixers);
 
   ASSERT_THAT(audio_element, IsOk());
+  EXPECT_THAT(down_mixers, IsEmpty());
   EXPECT_EQ(audio_element->obu.GetAudioElementType(),
             AudioElementObu::kAudioElementChannelBased);
   EXPECT_THAT(audio_element->substream_id_to_labels,
@@ -220,11 +249,14 @@ TEST(CreateAudioElementWithData,
   const auto codec_config_obu = CreatePcmCodecConfigObu(
       PcmSampleRate::k48kHz, kCodecConfigId, kNumSamplesPerFrame);
   ASSERT_THAT(codec_config_obu, IsOk());
+  std::list<DownMixer> down_mixers;
 
   const auto audio_element = CreateAudioElementWithData(
-      AudioElementType::kLayout9_1_6, kAudioElementId, *codec_config_obu);
+      AudioElementType::kLayout9_1_6, kAudioElementId, *codec_config_obu,
+      down_mixers);
 
   ASSERT_THAT(audio_element, IsOk());
+  EXPECT_THAT(down_mixers, IsEmpty());
   EXPECT_EQ(audio_element->obu.GetAudioElementType(),
             AudioElementObu::kAudioElementChannelBased);
   EXPECT_EQ(audio_element->substream_id_to_labels.size(), 9);
@@ -236,9 +268,11 @@ TEST(CreateAudioElementWithData,
       PcmSampleRate::k48kHz, kCodecConfigId, kNumSamplesPerFrame);
   ASSERT_THAT(codec_config_obu, IsOk());
   const auto unsupported_element_type = static_cast<AudioElementType>(99);
+  std::list<DownMixer> down_mixers;
 
-  const auto audio_element = CreateAudioElementWithData(
-      unsupported_element_type, kAudioElementId, *codec_config_obu);
+  const auto audio_element =
+      CreateAudioElementWithData(unsupported_element_type, kAudioElementId,
+                                 *codec_config_obu, down_mixers);
 
   EXPECT_THAT(audio_element, StatusIs(absl::StatusCode::kInvalidArgument));
 }
@@ -248,8 +282,10 @@ TEST(CreateSubstreamEncoders,
   const auto codec_config_obu =
       CreateOpusCodecConfigObu(kCodecConfigId, kNumSamplesPerFrame);
   ASSERT_THAT(codec_config_obu, IsOk());
-  const auto audio_element = CreateAudioElementWithData(
-      AudioElementType::kLayout5_1, kAudioElementId, *codec_config_obu);
+  std::list<DownMixer> down_mixers;
+  const auto audio_element =
+      CreateAudioElementWithData(AudioElementType::kLayout5_1, kAudioElementId,
+                                 *codec_config_obu, down_mixers);
   ASSERT_THAT(audio_element, IsOk());
 
   const auto encoders =
@@ -275,8 +311,10 @@ TEST(CreateSubstreamEncoders, ReturnsInvalidArgumentForUnsupportedCodecId) {
   const auto lpcm_codec_config_obu = CreatePcmCodecConfigObu(
       PcmSampleRate::k48kHz, kCodecConfigId, kNumSamplesPerFrame);
   ASSERT_THAT(lpcm_codec_config_obu, IsOk());
-  const auto audio_element = CreateAudioElementWithData(
-      AudioElementType::kLayoutMono, kAudioElementId, *lpcm_codec_config_obu);
+  std::list<DownMixer> down_mixers;
+  const auto audio_element =
+      CreateAudioElementWithData(AudioElementType::kLayoutMono, kAudioElementId,
+                                 *lpcm_codec_config_obu, down_mixers);
   ASSERT_THAT(audio_element, IsOk());
   const auto aac_codec_config_obu =
       CodecConfigObu::Create(ObuHeader(), kCodecConfigId,

@@ -11,8 +11,8 @@
  */
 #include "iamf/cli/iamf_lite_encoder_factory_utils.h"
 
-#include <cstddef>
 #include <cstdint>
+#include <list>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -22,11 +22,14 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/types/span.h"
+#include "iamf/cli/ambisonics_mixer.h"
 #include "iamf/cli/audio_element_with_data.h"
+#include "iamf/cli/channel_label.h"
 #include "iamf/cli/codec/encoder_base.h"
 #include "iamf/cli/codec/lpcm_encoder.h"
 #include "iamf/cli/codec/opus_encoder.h"
+#include "iamf/cli/downmixer.h"
+#include "iamf/cli/downmixer_factory.h"
 #include "iamf/cli/obu_with_data_generator.h"
 #include "iamf/common/q_format_or_floating_point.h"
 #include "iamf/common/utils/macros.h"
@@ -67,43 +70,29 @@ constexpr char kDefaultAnnotationsLanguage[] = "en-us";
 constexpr char kDefaultMixPresentationAnnotation[] = "Default Mix Presentation";
 constexpr char kDefaultAudioElementAnnotation[] = "Default Audio Element";
 
-// Maximum Ambisonics Channel Number + 1 (output_channel_count) per order.
-constexpr uint8_t kFirstOrderMaxAcnPlusOne = 4;
-constexpr uint8_t kSecondOrderMaxAcnPlusOne = 9;
-constexpr uint8_t kThirdOrderMaxAcnPlusOne = 16;
-constexpr uint8_t kFourthOrderMaxAcnPlusOne = 25;
-
-absl::StatusOr<AmbisonicsMonoConfig> CreateAmbisonicsMonoConfig(
-    uint8_t output_channel_count, absl::Span<const uint8_t> active_acns) {
-  std::vector<uint8_t> channel_mapping(
-      output_channel_count,
-      AmbisonicsMonoConfig::kInactiveAmbisonicsChannelNumber);
-  for (size_t substream_index = 0; substream_index < active_acns.size();
-       ++substream_index) {
-    channel_mapping[active_acns[substream_index]] =
-        static_cast<uint8_t>(substream_index);
-  }
-  return AmbisonicsMonoConfig::Create(static_cast<uint8_t>(active_acns.size()),
-                                      channel_mapping);
-}
-
 absl::StatusOr<AudioElementWithData> CreateAmbisonicsAudioElementWithData(
-    DecodedUleb128 audio_element_id, uint8_t output_channel_count,
-    absl::Span<const uint8_t> active_acns,
-    const CodecConfigObu& codec_config_obu) {
-  auto mono_config =
-      CreateAmbisonicsMonoConfig(output_channel_count, active_acns);
-  if (!mono_config.ok()) {
-    return mono_config.status();
+    DecodedUleb128 audio_element_id, AmbisonicsMixer::Preset preset,
+    const CodecConfigObu& codec_config_obu, std::list<DownMixer>& down_mixers) {
+  auto mixer =
+      std::make_unique<AmbisonicsMixer>(AmbisonicsMixer::MakeFromPreset(
+          codec_config_obu.GetCodecConfig().GetCodecId(), preset,
+          codec_config_obu.GetNumSamplesPerFrame()));
+  const AmbisonicsConfig ambisonics_config = mixer->GetAmbisonicsConfig();
+  const std::vector<ChannelLabel::Label> input_labels = mixer->GetInputLabels();
+  auto down_mixer = DownmixerFactory::SampleProcessorToDownMixer(
+      input_labels, std::move(mixer));
+  if (!down_mixer.ok()) {
+    return down_mixer.status();
   }
+  down_mixers.push_back(*std::move(down_mixer));
 
-  std::vector<DecodedUleb128> substream_ids(active_acns.size());
+  std::vector<DecodedUleb128> substream_ids(
+      ambisonics_config.GetNumSubstreams());
   std::iota(substream_ids.begin(), substream_ids.end(), DecodedUleb128{0});
 
   auto obu = AudioElementObu::CreateForAmbisonics(
       ObuHeader(), audio_element_id, /*reserved=*/0,
-      codec_config_obu.GetCodecConfigId(), substream_ids,
-      AmbisonicsConfig{.ambisonics_config = *std::move(mono_config)});
+      codec_config_obu.GetCodecConfigId(), substream_ids, ambisonics_config);
   if (!obu.ok()) {
     return obu.status();
   }
@@ -166,7 +155,6 @@ absl::StatusOr<AudioElementWithData> CreateChannelBasedAudioElementWithData(
 IASequenceHeaderObu MakeIaSequenceHeaderObu(
     AudioElementType audio_element_type) {
   ProfileVersion profile = ProfileVersion::kIamfSimpleProfile;
-  // TODO(b/585126453): Use AmbisonicMixer.
   switch (audio_element_type) {
     case AudioElementType::kAmbisonicSphericalOrder4:
     case AudioElementType::kAmbisonicHorizontalOrder4:
@@ -247,46 +235,44 @@ absl::StatusOr<CodecConfigObu> CreatePcmCodecConfigObu(
 
 absl::StatusOr<AudioElementWithData> CreateAudioElementWithData(
     AudioElementType audio_element_type, DecodedUleb128 audio_element_id,
-    const CodecConfigObu& codec_config_obu) {
+    const CodecConfigObu& codec_config_obu, std::list<DownMixer>& down_mixers) {
+  using enum AmbisonicsMixer::Preset;
   using enum ChannelAudioLayerConfig::ExpandedLoudspeakerLayout;
   using enum ChannelAudioLayerConfig::LoudspeakerLayout;
 
   switch (audio_element_type) {
     case AudioElementType::kAmbisonicSphericalOrder1:
       return CreateAmbisonicsAudioElementWithData(
-          audio_element_id, kFirstOrderMaxAcnPlusOne, {0, 1, 2, 3},
-          codec_config_obu);
+          audio_element_id, kBestPracticeForOrder1, codec_config_obu,
+          down_mixers);
     case AudioElementType::kAmbisonicSphericalOrder2:
       return CreateAmbisonicsAudioElementWithData(
-          audio_element_id, kSecondOrderMaxAcnPlusOne,
-          {0, 1, 2, 3, 4, 5, 6, 7, 8}, codec_config_obu);
+          audio_element_id, kBestPracticeForOrder2, codec_config_obu,
+          down_mixers);
     case AudioElementType::kAmbisonicSphericalOrder3:
       return CreateAmbisonicsAudioElementWithData(
-          audio_element_id, kThirdOrderMaxAcnPlusOne,
-          {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
-          codec_config_obu);
+          audio_element_id, kBestPracticeForOrder3, codec_config_obu,
+          down_mixers);
     case AudioElementType::kAmbisonicSphericalOrder4:
       return CreateAmbisonicsAudioElementWithData(
-          audio_element_id, kFourthOrderMaxAcnPlusOne,
-          {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12,
-           13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24},
-          codec_config_obu);
+          audio_element_id, kBestPracticeForOrder4, codec_config_obu,
+          down_mixers);
     case AudioElementType::kAmbisonicHorizontalOrder1:
-      return CreateAmbisonicsAudioElementWithData(audio_element_id,
-                                                  kFirstOrderMaxAcnPlusOne,
-                                                  {0, 1, 3}, codec_config_obu);
+      return CreateAmbisonicsAudioElementWithData(
+          audio_element_id, kBestPracticeForHorizontalOrder1, codec_config_obu,
+          down_mixers);
     case AudioElementType::kAmbisonicHorizontalOrder2:
       return CreateAmbisonicsAudioElementWithData(
-          audio_element_id, kSecondOrderMaxAcnPlusOne, {0, 1, 3, 4, 8},
-          codec_config_obu);
+          audio_element_id, kBestPracticeForHorizontalOrder2, codec_config_obu,
+          down_mixers);
     case AudioElementType::kAmbisonicHorizontalOrder3:
       return CreateAmbisonicsAudioElementWithData(
-          audio_element_id, kThirdOrderMaxAcnPlusOne, {0, 1, 3, 4, 8, 9, 15},
-          codec_config_obu);
+          audio_element_id, kBestPracticeForHorizontalOrder3, codec_config_obu,
+          down_mixers);
     case AudioElementType::kAmbisonicHorizontalOrder4:
       return CreateAmbisonicsAudioElementWithData(
-          audio_element_id, kFourthOrderMaxAcnPlusOne,
-          {0, 1, 3, 4, 8, 9, 15, 16, 24}, codec_config_obu);
+          audio_element_id, kBestPracticeForHorizontalOrder4, codec_config_obu,
+          down_mixers);
     case AudioElementType::kLayoutMono:
       return CreateChannelBasedAudioElementWithData(
           audio_element_id, kLayoutMono, std::nullopt, codec_config_obu);

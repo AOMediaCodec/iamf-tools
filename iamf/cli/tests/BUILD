@@ -502,6 +502,7 @@ cc_test(
     srcs = ["iamf_lite_encoder_factory_utils_test.cc"],
     deps = [
         "//iamf/cli:channel_label",
+        "//iamf/cli:downmixer",
         "//iamf/cli:iamf_lite_encoder_factory_utils",
         "//iamf/include/iamf_tools:iamf_tools_encoder_api_types",
         "//iamf/obu:ambisonics_config",

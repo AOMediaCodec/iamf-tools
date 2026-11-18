@@ -83,6 +83,7 @@ cc_library(
         ":iamf_encoder_interface",
         ":iamf_tools_encoder_api_types",
         "//iamf/cli:descriptor_obus",
+        "//iamf/cli:downmixer",
         "//iamf/cli:downmixer_manager",
         "//iamf/cli:iamf_components",
         "//iamf/cli:iamf_encoder",
@@ -90,6 +91,7 @@ cc_library(
         "//iamf/cli:rendering_mix_presentation_finalizer",
         "//iamf/obu:codec_config",
         "//iamf/obu:types",
+        "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/log:absl_log",
     ],
 )
