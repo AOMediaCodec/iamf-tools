@@ -422,6 +422,7 @@ cc_library(
     srcs = ["iamf_encoder.cc"],
     hdrs = ["iamf_encoder.h"],
     deps = [
+        ":ambisonics_mixer",
         ":audio_element_with_data",
         ":audio_frame_decoder",
         ":audio_frame_generator",

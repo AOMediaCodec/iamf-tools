@@ -33,6 +33,7 @@
 #include "iamf/cli/codec/encoder_base.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/descriptor_obus.h"
+#include "iamf/cli/downmixer_manager.h"
 #include "iamf/cli/global_timing_module.h"
 #include "iamf/cli/labeled_frame.h"
 #include "iamf/cli/loudness_calculator_factory_base.h"
@@ -164,6 +165,7 @@ class IamfEncoder : public api::IamfEncoderInterface {
    * \param mix_presentation_obus List of preliminary Mix Presentation OBUs.
    * \param substream_id_to_encoder Map of substream IDs to initialized
    *        encoders.
+   * \param downmixer_manager Manager to down-mix input channels to substreams.
    * \param enable_temporal_delimiters Whether to insert temporal delimiter
    *        OBUs into the output stream.
    * \param trimming_settings Trimming settings to configure the rendering,
@@ -182,6 +184,7 @@ class IamfEncoder : public api::IamfEncoderInterface {
       DescriptorObus::MixPresentationObus mix_presentation_obus,
       absl::flat_hash_map<uint32_t, std::unique_ptr<EncoderBase>>
           substream_id_to_encoder,
+      std::unique_ptr<DownmixerManager> absl_nonnull downmixer_manager,
       bool enable_temporal_delimiters,
       std::optional<TrimmingSettings> trimming_settings,
       const LoudnessCalculatorFactoryBase* absl_nullable
@@ -435,6 +438,9 @@ class IamfEncoder : public api::IamfEncoderInterface {
   // Cached mapping from Audio Element ID to labeled samples added in the same
   // iteration.
   absl::flat_hash_map<DecodedUleb128, LabelSamplesMap> id_to_labeled_samples_;
+
+  // Cached ordered channel labels for the single-element `Encode()` overload.
+  std::optional<std::vector<ChannelLabel::Label>> cached_ordered_labels_;
 
   // Whether the `FinalizeEncode()` has been called.
   bool finalize_encode_called_ = false;

@@ -449,6 +449,7 @@ cc_test(
         ":cli_test_utils",
         "//iamf/cli:channel_label",
         "//iamf/cli:descriptor_obus",
+        "//iamf/cli:downmixer_manager",
         "//iamf/cli:iamf_components",
         "//iamf/cli:iamf_encoder",
         "//iamf/cli:loudness_calculator_factory_base",

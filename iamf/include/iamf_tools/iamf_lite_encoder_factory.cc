@@ -16,6 +16,7 @@
 
 #include "absl/log/absl_log.h"
 #include "iamf/cli/descriptor_obus.h"
+#include "iamf/cli/downmixer_manager.h"
 #include "iamf/cli/iamf_components.h"
 #include "iamf/cli/iamf_encoder.h"
 #include "iamf/cli/iamf_lite_encoder_factory_utils.h"
@@ -76,11 +77,14 @@ CreateOneElementIamfEncoderFromCodecConfig(
   mix_presentation_obus.push_back(*std::move(mix_presentation_obu));
 
   const auto loudness_calculator_factory = CreateLoudnessCalculatorFactory();
+  auto downmixer_manager =
+      DownmixerManager::MakeForPassthrough(*audio_elements);
   auto iamf_encoder = IamfEncoder::CreateFromObus(
       MakeIaSequenceHeaderObu(audio_element_type), std::move(codec_config_obus),
       std::move(audio_elements), std::move(mix_presentation_obus),
-      *std::move(substream_id_to_encoder), kEnableTemporalDelimiters,
-      iamf_tools::TrimmingSettings{}, loudness_calculator_factory.get(),
+      *std::move(substream_id_to_encoder), std::move(downmixer_manager),
+      kEnableTemporalDelimiters, iamf_tools::TrimmingSettings{},
+      loudness_calculator_factory.get(),
       RenderingMixPresentationFinalizer::ProduceNoSampleProcessors,
       IamfEncoder::CreateNoObuSequencers);
   if (!iamf_encoder.ok()) {

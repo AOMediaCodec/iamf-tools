@@ -33,6 +33,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "iamf/cli/ambisonics_mixer.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/audio_frame_decoder.h"
 #include "iamf/cli/audio_frame_generator.h"
@@ -248,29 +249,9 @@ GetOrderedLabelsForAudioElement(const AudioElementWithData& audio_element) {
     case AudioElementObu::kAudioElementSceneBased: {
       const auto& ambisonics_config =
           std::get<AmbisonicsConfig>(audio_element.obu.config_);
-      if (!std::holds_alternative<AmbisonicsMonoConfig>(
-              ambisonics_config.ambisonics_config)) {
-        return absl::InvalidArgumentError(
-            "Ordered channel encoding is only supported for mono-mode "
-            "Ambisonics.");
-      }
-      const auto& mono_config =
-          std::get<AmbisonicsMonoConfig>(ambisonics_config.ambisonics_config);
-      std::vector<ChannelLabel::Label> ordered_labels;
-      const auto channel_mapping = mono_config.GetChannelMappingView();
-      for (size_t acn = 0; acn < channel_mapping.size(); ++acn) {
-        if (channel_mapping[acn] ==
-            AmbisonicsMonoConfig::kInactiveAmbisonicsChannelNumber) {
-          continue;
-        }
-        auto label =
-            ChannelLabel::AmbisonicsChannelNumberToLabel(static_cast<int>(acn));
-        if (!label.ok()) {
-          return label.status();
-        }
-        ordered_labels.push_back(*label);
-      }
-      return ordered_labels;
+      return AmbisonicsMixer::MakeFromAmbisonicsConfig(
+                 ambisonics_config, /*max_input_samples_per_frame=*/0)
+          .GetInputLabels();
     }
     default:
       return absl::InvalidArgumentError(
@@ -411,6 +392,7 @@ absl::StatusOr<std::unique_ptr<IamfEncoder>> IamfEncoder::CreateFromObus(
     DescriptorObus::MixPresentationObus mix_presentation_obus,
     absl::flat_hash_map<uint32_t, std::unique_ptr<EncoderBase>>
         substream_id_to_encoder,
+    std::unique_ptr<DownmixerManager> absl_nonnull downmixer_manager,
     bool enable_temporal_delimiters,
     std::optional<TrimmingSettings> trimming_settings,
     const LoudnessCalculatorFactoryBase* absl_nullable
@@ -433,15 +415,15 @@ absl::StatusOr<std::unique_ptr<IamfEncoder>> IamfEncoder::CreateFromObus(
       /*timestamp_to_arbitrary_obus=*/{}, trimming_settings,
       loudness_calculator_factory, sample_processor_factory,
       obu_sequencer_factory,
-      [encoders = std::move(substream_id_to_encoder)](
+      [encoders = std::move(substream_id_to_encoder),
+       downmixer_manager = std::move(downmixer_manager)](
           const DescriptorObus::AudioElementsById& elements,
           ParametersManager& parameters_manager,
           GlobalTimingModule& global_timing_module) mutable
           -> absl::StatusOr<std::unique_ptr<AudioFrameGenerator> absl_nonnull> {
         return AudioFrameGenerator::Create(
-            elements, std::move(encoders),
-            DownmixerManager::MakeForPassthrough(elements), parameters_manager,
-            global_timing_module);
+            elements, std::move(encoders), std::move(downmixer_manager),
+            parameters_manager, global_timing_module);
       });
 }
 
@@ -554,33 +536,37 @@ api::IamfStatus IamfEncoder::Encode(
   }
 
   const auto& [audio_element_id, audio_element] = *audio_elements_->begin();
-  const auto ordered_labels = GetOrderedLabelsForAudioElement(audio_element);
-  if (!ordered_labels.ok()) {
-    return AbslToIamfStatus(ordered_labels.status());
+  if (!cached_ordered_labels_.has_value()) {
+    auto ordered_labels = GetOrderedLabelsForAudioElement(audio_element);
+    if (!ordered_labels.ok()) {
+      return AbslToIamfStatus(ordered_labels.status());
+    }
+    cached_ordered_labels_ = std::move(*ordered_labels);
   }
-  if (channel_samples.size() != ordered_labels->size()) {
+  const auto& ordered_labels = *cached_ordered_labels_;
+  if (channel_samples.size() != ordered_labels.size()) {
     return api::IamfStatus::ErrorStatus(
-        absl::StrCat("Expected ", ordered_labels->size(), " channels, but got ",
+        absl::StrCat("Expected ", ordered_labels.size(), " channels, but got ",
                      channel_samples.size(), "."));
   }
 
   auto& labeled_samples = id_to_labeled_samples_[audio_element_id];
-  for (size_t i = 0; i < ordered_labels->size(); ++i) {
+  for (size_t i = 0; i < ordered_labels.size(); ++i) {
     if (channel_samples[i].size() != channel_samples[0].size()) {
       return api::IamfStatus::ErrorStatus(
           absl::StrCat("Expected all channels to have ",
                        channel_samples[0].size(), " samples, but channel ", i,
                        " has ", channel_samples[i].size(), " samples."));
     }
-    if (!labeled_samples[(*ordered_labels)[i]].empty()) {
+    if (!labeled_samples[ordered_labels[i]].empty()) {
       return api::IamfStatus::ErrorStatus(
           "Unflushed samples already exist; call OutputTemporalUnit() before "
           "calling Encode() again.");
     }
   }
 
-  for (size_t i = 0; i < ordered_labels->size(); ++i) {
-    CacheSamples(channel_samples[i], labeled_samples[(*ordered_labels)[i]]);
+  for (size_t i = 0; i < ordered_labels.size(); ++i) {
+    CacheSamples(channel_samples[i], labeled_samples[ordered_labels[i]]);
   }
 
   return api::IamfStatus::OkStatus();

@@ -83,6 +83,7 @@ cc_library(
         ":iamf_encoder_interface",
         ":iamf_tools_encoder_api_types",
         "//iamf/cli:descriptor_obus",
+        "//iamf/cli:downmixer_manager",
         "//iamf/cli:iamf_components",
         "//iamf/cli:iamf_encoder",
         "//iamf/cli:iamf_lite_encoder_factory_utils",

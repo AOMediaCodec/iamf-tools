@@ -31,6 +31,7 @@
 #include "iamf/cli/codec/encoder_base.h"
 #include "iamf/cli/codec/lpcm_encoder.h"
 #include "iamf/cli/descriptor_obus.h"
+#include "iamf/cli/downmixer_manager.h"
 #include "iamf/cli/iamf_components.h"
 #include "iamf/cli/loudness_calculator_factory_base.h"
 #include "iamf/cli/obu_processor.h"
@@ -863,10 +864,12 @@ TEST_F(IamfEncoderTest,
   const AudioFrameObu kExpectedAudioFrame(ObuHeader(), kStereoSubstreamId,
                                           MakeConstSpan(kExpectedPcmPayload));
 
+  auto downmixer_manager =
+      DownmixerManager::MakeForPassthrough(*audio_elements);
   auto iamf_encoder = IamfEncoder::CreateFromObus(
       kIaSequenceHeader, std::move(codec_config_obus),
       std::move(audio_elements), std::move(mix_presentation_obus),
-      std::move(substream_id_to_encoder),
+      std::move(substream_id_to_encoder), std::move(downmixer_manager),
       /*enable_temporal_delimiters=*/false, trimming_settings_,
       loudness_calculator_factory_.get(), sample_processor_factory_,
       obu_sequencer_factory_);
@@ -883,6 +886,32 @@ TEST_F(IamfEncoderTest,
   EXPECT_TRUE(finalize_status.ok());
   EXPECT_TRUE(output_status.ok());
   EXPECT_EQ(output_obus, SerializeObusExpectOk({&kExpectedAudioFrame}));
+}
+
+TEST_F(IamfEncoderTest, EncodeChannelSpansSupportsProjectionAmbisonics) {
+  SetupDescriptorObus();
+  ASSERT_TRUE(google::protobuf::TextFormat::ParseFromString(
+      R"pb(
+        audio_element_id: 300
+        audio_element_type: AUDIO_ELEMENT_SCENE_BASED
+        codec_config_id: 200
+        audio_substream_ids: [ 0 ]
+        ambisonics_config {
+          ambisonics_projection_config {
+            output_channel_count: 1
+            substream_count: 1
+            coupled_substream_count: 0
+            demixing_matrix: [ 32767 ]
+          }
+        }
+      )pb",
+      user_metadata_.mutable_audio_element_metadata(0)));
+  trimming_settings_ = std::nullopt;
+  auto iamf_encoder = CreateExpectOk();
+  const std::array<std::span<const double>, 1> kOneChannel = {
+      kEightZeroSamples};
+
+  EXPECT_TRUE(iamf_encoder.Encode(kOneChannel).ok());
 }
 
 TEST_F(IamfEncoderTest,
@@ -985,10 +1014,12 @@ TEST_F(IamfEncoderTest,
   absl::flat_hash_map<uint32_t, std::unique_ptr<EncoderBase>>
       substream_id_to_encoder;
   substream_id_to_encoder.emplace(kStereoSubstreamId, std::move(encoder));
+  auto downmixer_manager =
+      DownmixerManager::MakeForPassthrough(*audio_elements);
   auto iamf_encoder = IamfEncoder::CreateFromObus(
       kIaSequenceHeader, std::move(codec_config_obus),
       std::move(audio_elements), std::move(mix_presentation_obus),
-      std::move(substream_id_to_encoder),
+      std::move(substream_id_to_encoder), std::move(downmixer_manager),
       /*enable_temporal_delimiters=*/false, trimming_settings_,
       loudness_calculator_factory_.get(), sample_processor_factory_,
       obu_sequencer_factory_);
