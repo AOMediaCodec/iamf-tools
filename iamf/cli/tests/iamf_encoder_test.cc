@@ -876,7 +876,7 @@ TEST_F(IamfEncoderTest,
   ASSERT_THAT(iamf_encoder, IsOkAndHolds(NotNull()));
 
   const api::IamfStatus encode_status =
-      (*iamf_encoder)->Encode(kStereoChannels);
+      (*iamf_encoder)->EncodePlanar(kStereoChannels);
   const api::IamfStatus finalize_status = (*iamf_encoder)->FinalizeEncode();
   std::vector<uint8_t> output_obus;
   const api::IamfStatus output_status =
@@ -888,7 +888,7 @@ TEST_F(IamfEncoderTest,
   EXPECT_EQ(output_obus, SerializeObusExpectOk({&kExpectedAudioFrame}));
 }
 
-TEST_F(IamfEncoderTest, EncodeChannelSpansSupportsProjectionAmbisonics) {
+TEST_F(IamfEncoderTest, EncodePlanarSupportsProjectionAmbisonics) {
   SetupDescriptorObus();
   ASSERT_TRUE(google::protobuf::TextFormat::ParseFromString(
       R"pb(
@@ -911,27 +911,26 @@ TEST_F(IamfEncoderTest, EncodeChannelSpansSupportsProjectionAmbisonics) {
   const std::array<std::span<const double>, 1> kOneChannel = {
       kEightZeroSamples};
 
-  EXPECT_TRUE(iamf_encoder.Encode(kOneChannel).ok());
+  EXPECT_TRUE(iamf_encoder.EncodePlanar(kOneChannel).ok());
 }
 
 TEST_F(IamfEncoderTest,
-       EncodeChannelSpansReturnsErrorWhenChannelCountDoesNotMatchElement) {
+       EncodePlanarReturnsErrorWhenChannelCountDoesNotMatchElement) {
   SetupDescriptorObus();
   AddAudioFrame(user_metadata_);
   auto iamf_encoder = CreateExpectOk();
   const std::array<std::span<const double>, 1> kOneChannel = {
       kEightZeroSamples};
 
-  const api::IamfStatus encode_status = iamf_encoder.Encode(kOneChannel);
+  const api::IamfStatus encode_status = iamf_encoder.EncodePlanar(kOneChannel);
 
   EXPECT_FALSE(encode_status.ok());
   EXPECT_THAT(encode_status.error_message,
               testing::HasSubstr("Expected 2 channels, but got 1"));
 }
 
-TEST_F(
-    IamfEncoderTest,
-    EncodeChannelSpansReturnsErrorWhenChannelSpansHaveMismatchedSampleCounts) {
+TEST_F(IamfEncoderTest,
+       EncodePlanarReturnsErrorWhenChannelSpansHaveMismatchedSampleCounts) {
   SetupDescriptorObus();
   AddAudioFrame(user_metadata_);
   auto iamf_encoder = CreateExpectOk();
@@ -940,7 +939,7 @@ TEST_F(
       kEightZeroSamples, kFourZeroSamples};
 
   const api::IamfStatus encode_status =
-      iamf_encoder.Encode(kMismatchedChannels);
+      iamf_encoder.EncodePlanar(kMismatchedChannels);
 
   EXPECT_FALSE(encode_status.ok());
   EXPECT_THAT(
@@ -950,16 +949,16 @@ TEST_F(
 }
 
 TEST_F(IamfEncoderTest,
-       EncodeChannelSpansReturnsErrorWhenCalledAgainBeforeOutputTemporalUnit) {
+       EncodePlanarReturnsErrorWhenCalledAgainBeforeOutputTemporalUnit) {
   SetupDescriptorObus();
   AddAudioFrame(user_metadata_);
   auto iamf_encoder = CreateExpectOk();
   const std::array<std::span<const double>, 2> kStereoChannels = {
       kEightZeroSamples, kEightZeroSamples};
-  ASSERT_TRUE(iamf_encoder.Encode(kStereoChannels).ok());
+  ASSERT_TRUE(iamf_encoder.EncodePlanar(kStereoChannels).ok());
 
   const api::IamfStatus second_encode_status =
-      iamf_encoder.Encode(kStereoChannels);
+      iamf_encoder.EncodePlanar(kStereoChannels);
 
   EXPECT_FALSE(second_encode_status.ok());
   EXPECT_THAT(second_encode_status.error_message,
@@ -967,7 +966,7 @@ TEST_F(IamfEncoderTest,
 }
 
 TEST_F(IamfEncoderTest,
-       EncodeChannelSpansReturnsErrorWhenMultipleAudioElementsExist) {
+       EncodePlanarReturnsErrorWhenMultipleAudioElementsExist) {
   SetupDescriptorObus();
   AddAudioFrame(user_metadata_);
   AudioElementMetadataBuilder builder;
@@ -984,7 +983,8 @@ TEST_F(IamfEncoderTest,
   const std::array<std::span<const double>, 2> kStereoChannels = {
       kEightZeroSamples, kEightZeroSamples};
 
-  const api::IamfStatus encode_status = iamf_encoder.Encode(kStereoChannels);
+  const api::IamfStatus encode_status =
+      iamf_encoder.EncodePlanar(kStereoChannels);
 
   EXPECT_FALSE(encode_status.ok());
   EXPECT_THAT(encode_status.error_message,

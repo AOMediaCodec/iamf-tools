@@ -68,8 +68,8 @@ cc_test(
     deps = [
         "//iamf/cli:obu_processor",
         "//iamf/common:read_bit_buffer",
-        "//iamf/include/iamf_tools:iamf_encoder_interface",
         "//iamf/include/iamf_tools:iamf_lite_encoder_factory",
+        "//iamf/include/iamf_tools:iamf_lite_encoder_interface",
         "//iamf/include/iamf_tools:iamf_tools_api_types",
         "//iamf/include/iamf_tools:iamf_tools_encoder_api_types",
         "//iamf/obu:ia_sequence_header",

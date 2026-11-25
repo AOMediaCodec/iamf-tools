@@ -518,18 +518,17 @@ api::IamfStatus IamfEncoder::Encode(
   return api::IamfStatus::OkStatus();
 }
 
-api::IamfStatus IamfEncoder::Encode(
+api::IamfStatus IamfEncoder::EncodePlanar(
     std::span<const std::span<const double>> channel_samples) {
   if (audio_elements_->size() != 1) {
     return api::IamfStatus::ErrorStatus(
-        "Encode with ordered channel samples requires exactly one audio "
-        "element.");
+        "EncodePlanar requires exactly one audio element.");
   }
 
   if (finalize_encode_called_) {
     if (!channel_samples.empty()) {
       ABSL_LOG_FIRST_N(WARNING, 3)
-          << "Calling `Encode()` with samples after "
+          << "Calling `EncodePlanar()` with samples after "
              "`FinalizeEncode()` drops the audio samples.";
     }
     return api::IamfStatus::OkStatus();
@@ -561,7 +560,7 @@ api::IamfStatus IamfEncoder::Encode(
     if (!labeled_samples[ordered_labels[i]].empty()) {
       return api::IamfStatus::ErrorStatus(
           "Unflushed samples already exist; call OutputTemporalUnit() before "
-          "calling Encode() again.");
+          "calling EncodePlanar() again.");
     }
   }
 

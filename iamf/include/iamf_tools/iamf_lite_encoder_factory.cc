@@ -24,7 +24,7 @@
 #include "iamf/cli/iamf_encoder.h"
 #include "iamf/cli/iamf_lite_encoder_factory_utils.h"
 #include "iamf/cli/rendering_mix_presentation_finalizer.h"
-#include "iamf/include/iamf_tools/iamf_encoder_interface.h"
+#include "iamf/include/iamf_tools/iamf_lite_encoder_interface.h"
 #include "iamf/include/iamf_tools/iamf_tools_encoder_api_types.h"
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/types.h"
@@ -41,7 +41,7 @@ constexpr DecodedUleb128 kOpusNumSamplesPerFrame = 960;
 constexpr DecodedUleb128 kPcmNumSamplesPerFrame = 1024;
 constexpr bool kEnableTemporalDelimiters = false;
 
-std::unique_ptr<IamfEncoderInterface>
+std::unique_ptr<IamfLiteEncoderInterface>
 CreateOneElementIamfEncoderFromCodecConfig(
     CodecConfigObu codec_config_obu, AudioElementType audio_element_type) {
   auto codec_config_obus = std::make_unique<DescriptorObus::CodecConfigsById>();
@@ -112,7 +112,7 @@ CreateOneElementIamfEncoderFromCodecConfig(
 
 }  // namespace
 
-std::unique_ptr<IamfEncoderInterface>
+std::unique_ptr<IamfLiteEncoderInterface>
 IamfLiteEncoderFactory::CreateOneElementOpusIamfEncoder(
     AudioElementType audio_element_type) {
   auto codec_config_obu =
@@ -126,7 +126,7 @@ IamfLiteEncoderFactory::CreateOneElementOpusIamfEncoder(
       *std::move(codec_config_obu), audio_element_type);
 }
 
-std::unique_ptr<IamfEncoderInterface>
+std::unique_ptr<IamfLiteEncoderInterface>
 IamfLiteEncoderFactory::CreateOneElementInt16LePcmIamfEncoder(
     PcmSampleRate sample_rate, AudioElementType audio_element_type) {
   auto codec_config_obu = CreatePcmCodecConfigObu(sample_rate, kCodecConfigId,

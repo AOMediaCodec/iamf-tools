@@ -122,7 +122,7 @@ class ProtoIamfEncoder : public api::IamfEncoderInterface {
    * \return `api::IamfStatus::OkStatus()` if successful. A specific status on
    *         failure.
    */
-  api::IamfStatus Encode(
+  api::IamfStatus EncodePlanar(
       std::span<const std::span<const double>> channel_samples) override;
 
   /*!\brief Outputs data OBUs corresponding to one temporal unit.

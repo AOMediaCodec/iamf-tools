@@ -14,7 +14,7 @@
 
 #include <memory>
 
-#include "iamf_encoder_interface.h"
+#include "iamf_lite_encoder_interface.h"
 #include "iamf_tools_encoder_api_types.h"
 
 namespace iamf_tools {
@@ -33,8 +33,8 @@ class IamfLiteEncoderFactory {
    * \param audio_element_type Scene-based or channel-based layout type.
    * \return Encoder on success, or `nullptr` on failure.
    */
-  static std::unique_ptr<IamfEncoderInterface> CreateOneElementOpusIamfEncoder(
-      AudioElementType audio_element_type);
+  static std::unique_ptr<IamfLiteEncoderInterface>
+  CreateOneElementOpusIamfEncoder(AudioElementType audio_element_type);
 
   /*!\brief Factory function to create a 16-bit little-endian linear PCM
    *        streaming encoder with one audio element.
@@ -46,7 +46,7 @@ class IamfLiteEncoderFactory {
    * \param audio_element_type Scene-based or channel-based layout type.
    * \return Encoder on success, or `nullptr` on failure.
    */
-  static std::unique_ptr<IamfEncoderInterface>
+  static std::unique_ptr<IamfLiteEncoderInterface>
   CreateOneElementInt16LePcmIamfEncoder(PcmSampleRate sample_rate,
                                         AudioElementType audio_element_type);
 

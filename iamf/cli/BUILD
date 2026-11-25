@@ -445,7 +445,7 @@ cc_library(
         "//iamf/cli/codec:encoder_base",
         "//iamf/common:leb_generator",
         "//iamf/common/utils:macros",
-        "//iamf/include/iamf_tools:iamf_encoder_interface",
+        "//iamf/include/iamf_tools:iamf_lite_encoder_interface",
         "//iamf/include/iamf_tools:iamf_tools_api_types",
         "//iamf/obu:ambisonics_config",
         "//iamf/obu:arbitrary_obu",

@@ -284,9 +284,9 @@ api::IamfStatus ProtoIamfEncoder::Encode(
   return encoder_->Encode(audio_element_id_to_data, parameter_blocks);
 }
 
-api::IamfStatus ProtoIamfEncoder::Encode(
+api::IamfStatus ProtoIamfEncoder::EncodePlanar(
     std::span<const std::span<const double>> channel_samples) {
-  return encoder_->Encode(channel_samples);
+  return encoder_->EncodePlanar(channel_samples);
 }
 
 api::IamfStatus ProtoIamfEncoder::OutputTemporalUnit(

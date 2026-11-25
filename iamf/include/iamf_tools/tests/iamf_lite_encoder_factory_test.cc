@@ -25,7 +25,7 @@
 #include "gtest/gtest.h"
 #include "iamf/cli/obu_processor.h"
 #include "iamf/common/read_bit_buffer.h"
-#include "iamf/include/iamf_tools/iamf_encoder_interface.h"
+#include "iamf/include/iamf_tools/iamf_lite_encoder_interface.h"
 #include "iamf/include/iamf_tools/iamf_tools_api_types.h"
 #include "iamf/include/iamf_tools/iamf_tools_encoder_api_types.h"
 #include "iamf/obu/ia_sequence_header.h"
@@ -67,7 +67,7 @@ TEST(CreateOneElementOpusIamfEncoder,
 }
 
 TEST(CreateOneElementPcmIamfEncoder,
-     EncodeReturnsErrorWhenInputChannelCountMismatchesStereoLayout) {
+     EncodePlanarReturnsErrorWhenInputChannelCountMismatchesStereoLayout) {
   auto iamf_encoder =
       api::IamfLiteEncoderFactory::CreateOneElementInt16LePcmIamfEncoder(
           api::PcmSampleRate::k48kHz, api::AudioElementType::kLayoutStereo);
@@ -75,7 +75,7 @@ TEST(CreateOneElementPcmIamfEncoder,
   const std::vector<double> kMonoSamples(1024, 0.0);
   const std::array<std::span<const double>, 1> kOneChannel = {kMonoSamples};
 
-  const api::IamfStatus encode_status = iamf_encoder->Encode(kOneChannel);
+  const api::IamfStatus encode_status = iamf_encoder->EncodePlanar(kOneChannel);
 
   EXPECT_FALSE(encode_status.ok());
 }
@@ -105,7 +105,8 @@ TEST_P(CreateOneElementPcmIamfEncoderSampleRateTest,
 
   const api::IamfStatus descriptor_status = iamf_encoder->GetDescriptorObus(
       /*redundant_copy=*/false, descriptor_obus, output_obus_are_finalized);
-  const api::IamfStatus encode_status = iamf_encoder->Encode(kStereoChannels);
+  const api::IamfStatus encode_status =
+      iamf_encoder->EncodePlanar(kStereoChannels);
   const api::IamfStatus finalize_status = iamf_encoder->FinalizeEncode();
   const api::IamfStatus output_status =
       iamf_encoder->OutputTemporalUnit(temporal_unit_obus);
@@ -167,7 +168,8 @@ TEST_P(CreateOneElementIamfEncoderLayoutTest,
 
   const api::IamfStatus descriptor_status = iamf_encoder->GetDescriptorObus(
       /*redundant_copy=*/false, descriptor_obus, output_obus_are_finalized);
-  const api::IamfStatus encode_status = iamf_encoder->Encode(channel_spans);
+  const api::IamfStatus encode_status =
+      iamf_encoder->EncodePlanar(channel_spans);
   const api::IamfStatus finalize_status = iamf_encoder->FinalizeEncode();
   const api::IamfStatus output_status =
       iamf_encoder->OutputTemporalUnit(temporal_unit_obus);
@@ -381,7 +383,7 @@ TEST(CreateOneElementPcmIamfEncoder,
                   ->GetDescriptorObus(/*redundant_copy=*/false, descriptor_obus,
                                       output_obus_are_finalized)
                   .ok());
-  ASSERT_TRUE(iamf_encoder->Encode(kStereoChannels).ok());
+  ASSERT_TRUE(iamf_encoder->EncodePlanar(kStereoChannels).ok());
   ASSERT_TRUE(iamf_encoder->FinalizeEncode().ok());
   ASSERT_TRUE(iamf_encoder->OutputTemporalUnit(temporal_unit_obus).ok());
   ASSERT_THAT(rb->PushBytes(absl::MakeConstSpan(descriptor_obus)),

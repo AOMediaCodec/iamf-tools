@@ -61,11 +61,11 @@ cc_library(
     hdrs = ["iamf_encoder_interface.h"],
     visibility = [
         "//iamf/api:__subpackages__",
-        "//iamf/cli:__pkg__",
         "//iamf/cli/proto_conversion:__pkg__",
         "//iamf/include/iamf_tools/tests:__pkg__",
     ],
     deps = [
+        ":iamf_lite_encoder_interface",
         ":iamf_tools_api_types",
         ":iamf_tools_encoder_api_types",
     ],
@@ -80,7 +80,7 @@ cc_library(
         "//iamf/include/iamf_tools/tests:__pkg__",
     ],
     deps = [
-        ":iamf_encoder_interface",
+        ":iamf_lite_encoder_interface",
         ":iamf_tools_encoder_api_types",
         "//iamf/cli:descriptor_obus",
         "//iamf/cli:downmixer",
@@ -93,6 +93,19 @@ cc_library(
         "//iamf/obu:types",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/log:absl_log",
+    ],
+)
+
+cc_library(
+    name = "iamf_lite_encoder_interface",
+    hdrs = ["iamf_lite_encoder_interface.h"],
+    visibility = [
+        "//iamf/api:__subpackages__",
+        "//iamf/cli:__pkg__",
+        "//iamf/include/iamf_tools/tests:__pkg__",
+    ],
+    deps = [
+        ":iamf_tools_api_types",
     ],
 )
 

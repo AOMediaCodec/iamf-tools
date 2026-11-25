@@ -44,7 +44,7 @@
 #include "iamf/cli/parameters_manager.h"
 #include "iamf/cli/rendering_mix_presentation_finalizer.h"
 #include "iamf/common/leb_generator.h"
-#include "iamf/include/iamf_tools/iamf_encoder_interface.h"
+#include "iamf/include/iamf_tools/iamf_lite_encoder_interface.h"
 #include "iamf/include/iamf_tools/iamf_tools_api_types.h"
 #include "iamf/obu/arbitrary_obu.h"
 #include "iamf/obu/ia_sequence_header.h"
@@ -68,7 +68,7 @@ namespace iamf_tools {
  *   }
  *
  * Typically, after creation, this class should be used as per the
- * documentation of `IamfEncoderInterface`.
+ * documentation of `IamfLiteEncoderInterface`.
  *
  * For historical reasons, this implementation has some additional functions in
  * this class that are not derived from the interface. These are:
@@ -91,7 +91,7 @@ namespace iamf_tools {
  * thus distinguish the concepts of input and output timestamps
  * (`input_timestamp` and `output_timestamp`) in the code below.
  */
-class IamfEncoder : public api::IamfEncoderInterface {
+class IamfEncoder : public api::IamfLiteEncoderInterface {
  public:
   /*!\brief Factory to create an `AudioFrameGenerator`. */
   using AudioFrameGeneratorFactory = absl::AnyInvocable<
@@ -277,7 +277,7 @@ class IamfEncoder : public api::IamfEncoderInterface {
    * \return `api::IamfStatus::OkStatus()` if successful. A specific status on
    *         failure.
    */
-  api::IamfStatus Encode(
+  api::IamfStatus EncodePlanar(
       std::span<const std::span<const double>> channel_samples) override;
 
   /*!\brief Outputs data OBUs corresponding to one temporal unit.
@@ -439,7 +439,8 @@ class IamfEncoder : public api::IamfEncoderInterface {
   // iteration.
   absl::flat_hash_map<DecodedUleb128, LabelSamplesMap> id_to_labeled_samples_;
 
-  // Cached ordered channel labels for the single-element `Encode()` overload.
+  // Cached ordered channel labels for the single-element `EncodePlanar()`
+  // method.
   std::optional<std::vector<ChannelLabel::Label>> cached_ordered_labels_;
 
   // Whether the `FinalizeEncode()` has been called.
