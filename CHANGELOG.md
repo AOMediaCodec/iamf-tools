@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+Unreleased changes will be listed here.
+
+## [4.1.0] - 2026-11-30
+
 ### Added
 
 -   Added `IamfLiteEncoderFactory` which allows creating a simple encoder for a
