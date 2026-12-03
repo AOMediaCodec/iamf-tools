@@ -12,6 +12,7 @@
 
 #include "iamf/cli/ambisonic_encoder/associated_legendre_polynomials_generator.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <vector>
@@ -22,8 +23,18 @@
 namespace iamf_tools {
 namespace {
 
-// Tolerated test error margin for single-precision floating points.
-const float kEpsilon = 1e-5f;
+// Tolerated absolute and relative error margins for single-precision floats.
+// Scaling by magnitude avoids sub-ULP tolerances on large values (e.g.,
+// P_4^4(x) reaches 105, where 1 ULP is ~7.6e-6 and compiler FMA contraction
+// differences can exceed 1e-5).
+constexpr float kAbsEpsilon = 1e-5f;
+constexpr float kRelEpsilon = 1e-6f;
+
+// Returns an error tolerance for `expected` that enforces `kAbsEpsilon` near
+// zero and scales with `kRelEpsilon` for larger magnitudes.
+float ComputeTolerance(float expected) {
+  return std::max(kAbsEpsilon, kRelEpsilon * std::fabs(expected));
+}
 
 // Generates associated Legendre polynomials up to and including the 4th degree,
 // with the Condon-Shortley phase and negative orders included.
@@ -97,7 +108,7 @@ TEST(AssociatedLegendrePolynomialsGeneratorTest, Generate_ZerothElementIsOne) {
         for (float x = -1.0f; x <= 1.0f; x += kVariableStep) {
           const std::vector<float> values = alp_generator.Generate(x);
 
-          EXPECT_NEAR(values[0], 1.0f, kEpsilon);
+          EXPECT_NEAR(values[0], 1.0f, kAbsEpsilon);
         }
       }
     }
@@ -119,8 +130,9 @@ TEST(AssociatedLegendrePolynomialsGeneratorTest, Generate_CorrectFourthDegree) {
         GenerateExpectedValuesFourthDegree(x);
     ASSERT_EQ(expected_values.size(), generated_values.size());
     for (size_t i = 0; i < expected_values.size(); ++i) {
-      EXPECT_NEAR(generated_values[i], expected_values[i], kEpsilon)
-          << " at index " << i;
+      EXPECT_NEAR(generated_values[i], expected_values[i],
+                  ComputeTolerance(expected_values[i]))
+          << " at index " << i << " and x = " << x;
     }
   }
 }
@@ -150,7 +162,8 @@ TEST(AssociatedLegendrePolynomialsGeneratorTest, Generate_CondonShortleyPhase) {
               alp_generator_without_phase.GetIndex(degree, order);
           const float expected = values_without_phase[index] *
                                  std::pow(-1.0f, static_cast<float>(order));
-          EXPECT_NEAR(values_with_phase[index], expected, kEpsilon)
+          EXPECT_NEAR(values_with_phase[index], expected,
+                      ComputeTolerance(expected))
               << " at degree " << degree << " and order " << order;
         }
       }
