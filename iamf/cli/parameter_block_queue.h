@@ -13,13 +13,16 @@
 #ifndef CLI_PARAMETER_BLOCK_QUEUE_H_
 #define CLI_PARAMETER_BLOCK_QUEUE_H_
 
+#include <algorithm>
 #include <cstddef>
 #include <deque>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "iamf/obu/types.h"
 
 namespace iamf_tools {
@@ -52,20 +55,31 @@ class ParameterBlockQueue {
      */
     static absl::StatusOr<Entry> Create(InternalTimestamp start_timestamp,
                                         InternalTimestamp end_timestamp,
-                                        T data);
+                                        T data) {
+      if (start_timestamp >= end_timestamp) {
+        return absl::InvalidArgumentError(
+            absl::StrCat("Entry start_timestamp (", start_timestamp,
+                         ") must be strictly less than end_timestamp (",
+                         end_timestamp, ")."));
+      }
+      return Entry(start_timestamp, end_timestamp, std::move(data));
+    }
 
     /*!\brief Returns inclusive start timestamp of the entry. */
-    InternalTimestamp start_timestamp() const;
+    InternalTimestamp start_timestamp() const { return start_timestamp_; }
 
     /*!\brief Returns exclusive end timestamp of the entry. */
-    InternalTimestamp end_timestamp() const;
+    InternalTimestamp end_timestamp() const { return end_timestamp_; }
 
     /*!\brief Returns const reference to the entry payload. */
-    const T& data() const;
+    const T& data() const { return data_; }
 
    private:
     Entry(InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
-          T data);
+          T data)
+        : start_timestamp_(start_timestamp),
+          end_timestamp_(end_timestamp),
+          data_(std::move(data)) {}
 
     InternalTimestamp start_timestamp_;
     InternalTimestamp end_timestamp_;
@@ -84,7 +98,18 @@ class ParameterBlockQueue {
    * \return `absl::OkStatus()` on success, or `absl::InvalidArgumentError` if
    *         the entry overlaps or precedes a previously added entry.
    */
-  absl::Status AddEntry(Entry entry);
+  absl::Status AddEntry(Entry entry) {
+    if (!entries_.empty() &&
+        entry.start_timestamp() < entries_.back().end_timestamp()) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("Entry start_timestamp (", entry.start_timestamp(),
+                       ") overlaps or precedes previous end_timestamp (",
+                       entries_.back().end_timestamp(), ")."));
+    }
+
+    entries_.push_back(std::move(entry));
+    return absl::OkStatus();
+  }
 
   /*!\brief Evicts expired entries from the front of the queue.
    *
@@ -106,7 +131,13 @@ class ParameterBlockQueue {
    *         entry covers `target_timestamp`.
    */
   std::optional<Entry> FindActiveEntry(
-      InternalTimestamp target_timestamp) const;
+      InternalTimestamp target_timestamp) const {
+    const ConstIterator it = FindFirstEntryEndingAfter(target_timestamp);
+    if (it == entries_.end() || it->start_timestamp() > target_timestamp) {
+      return std::nullopt;
+    }
+    return *it;
+  }
 
   /*!\brief Finds all entries overlapping `[start_timestamp, end_timestamp)`.
    *
@@ -138,15 +169,28 @@ class ParameterBlockQueue {
    * \return `true` if an entry satisfies `start_timestamp() <= target_timestamp
    *         < end_timestamp()`; `false` otherwise.
    */
-  bool AnyEntryAvailable(InternalTimestamp target_timestamp) const;
+  bool AnyEntryAvailable(InternalTimestamp target_timestamp) const {
+    const ConstIterator it = FindFirstEntryEndingAfter(target_timestamp);
+    return it != entries_.end() && it->start_timestamp() <= target_timestamp;
+  }
 
   /*!\brief Returns true if no entries are currently queued. */
-  bool Empty() const;
+  bool Empty() const { return entries_.empty(); }
 
   /*!\brief Returns number of entries currently queued. */
-  size_t Size() const;
+  size_t Size() const { return entries_.size(); }
 
  private:
+  using ConstIterator = typename std::deque<Entry>::const_iterator;
+
+  ConstIterator FindFirstEntryEndingAfter(InternalTimestamp timestamp) const {
+    return std::upper_bound(
+        entries_.begin(), entries_.end(), timestamp,
+        [](InternalTimestamp query_timestamp, const Entry& entry) {
+          return query_timestamp < entry.end_timestamp();
+        });
+  }
+
   std::deque<Entry> entries_;
   // Retains the chronologically latest evicted entry so monotonicity checks and
   // `FindLatestEntryEndingAtOrBefore()` lookups work seamlessly after eviction.

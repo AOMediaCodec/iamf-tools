@@ -747,6 +747,20 @@ cc_test(
 )
 
 cc_test(
+    name = "parameter_block_queue_test",
+    size = "small",
+    srcs = ["parameter_block_queue_test.cc"],
+    deps = [
+        "//iamf/cli:parameter_block_queue",
+        "//iamf/obu:types",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "parameters_manager_test",
     size = "small",
     srcs = ["parameters_manager_test.cc"],

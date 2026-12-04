@@ -1,0 +1,308 @@
+/*
+ * Copyright (c) 2026, Alliance for Open Media. All rights reserved
+ *
+ * This source code is subject to the terms of the BSD 3-Clause Clear License
+ * and the Alliance for Open Media Patent License 1.0. If the BSD 3-Clause Clear
+ * License was not distributed with this source code in the LICENSE file, you
+ * can obtain it at www.aomedia.org/license/software-license/bsd-3-c-c. If the
+ * Alliance for Open Media Patent License 1.0 was not distributed with this
+ * source code in the PATENTS file, you can obtain it at
+ * www.aomedia.org/license/patent.
+ */
+
+#include "iamf/cli/parameter_block_queue.h"
+
+#include <limits>
+#include <optional>
+#include <utility>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "iamf/obu/types.h"
+
+namespace iamf_tools {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+using ::testing::AllOf;
+using ::testing::Eq;
+using ::testing::Optional;
+using ::testing::Property;
+
+using IntEntry = ParameterBlockQueue<int>::Entry;
+
+template <typename T>
+void AddEntryOrFail(ParameterBlockQueue<T>& queue,
+                    InternalTimestamp start_timestamp,
+                    InternalTimestamp end_timestamp, T data) {
+  absl::StatusOr<typename ParameterBlockQueue<T>::Entry> entry =
+      ParameterBlockQueue<T>::Entry::Create(start_timestamp, end_timestamp,
+                                            std::move(data));
+  ASSERT_THAT(entry, IsOk());
+  ASSERT_THAT(queue.AddEntry(*std::move(entry)), IsOk());
+}
+
+template <typename T>
+auto EntryIs(InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+             const T& data) {
+  using Entry = typename ParameterBlockQueue<T>::Entry;
+  return AllOf(
+      Property("start_timestamp", &Entry::start_timestamp, Eq(start_timestamp)),
+      Property("end_timestamp", &Entry::end_timestamp, Eq(end_timestamp)),
+      Property("data", &Entry::data, Eq(data)));
+}
+
+TEST(EntryCreate, CreatesValidEntryAndExposesAccessors) {
+  const absl::StatusOr<IntEntry> entry = IntEntry::Create(10, 20, 42);
+
+  ASSERT_THAT(entry, IsOk());
+  EXPECT_EQ(entry->start_timestamp(), 10);
+  EXPECT_EQ(entry->end_timestamp(), 20);
+  EXPECT_EQ(entry->data(), 42);
+}
+
+TEST(EntryCreate, AcceptsNegativeAndExtremeTimestampBoundaries) {
+  constexpr InternalTimestamp kMinTimestamp =
+      std::numeric_limits<InternalTimestamp>::min();
+  constexpr InternalTimestamp kMaxTimestamp =
+      std::numeric_limits<InternalTimestamp>::max();
+
+  const absl::StatusOr<IntEntry> negative_entry = IntEntry::Create(-30, -10, 1);
+  const absl::StatusOr<IntEntry> extreme_entry =
+      IntEntry::Create(kMinTimestamp, kMaxTimestamp, 99);
+
+  ASSERT_THAT(negative_entry, IsOk());
+  EXPECT_EQ(negative_entry->start_timestamp(), -30);
+  EXPECT_EQ(negative_entry->end_timestamp(), -10);
+  EXPECT_EQ(negative_entry->data(), 1);
+  ASSERT_THAT(extreme_entry, IsOk());
+  EXPECT_EQ(extreme_entry->start_timestamp(), kMinTimestamp);
+  EXPECT_EQ(extreme_entry->end_timestamp(), kMaxTimestamp);
+  EXPECT_EQ(extreme_entry->data(), 99);
+}
+
+TEST(EntryCreate, RejectsEmptyInterval) {
+  constexpr InternalTimestamp kMinTimestamp =
+      std::numeric_limits<InternalTimestamp>::min();
+  constexpr InternalTimestamp kMaxTimestamp =
+      std::numeric_limits<InternalTimestamp>::max();
+
+  EXPECT_THAT(IntEntry::Create(0, 0, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(IntEntry::Create(10, 10, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(IntEntry::Create(kMinTimestamp, kMinTimestamp, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(IntEntry::Create(kMaxTimestamp, kMaxTimestamp, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(EntryCreate, RejectsInvertedInterval) {
+  constexpr InternalTimestamp kMinTimestamp =
+      std::numeric_limits<InternalTimestamp>::min();
+  constexpr InternalTimestamp kMaxTimestamp =
+      std::numeric_limits<InternalTimestamp>::max();
+
+  EXPECT_THAT(IntEntry::Create(20, 10, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(IntEntry::Create(-10, -20, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(IntEntry::Create(0, kMinTimestamp, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(IntEntry::Create(kMaxTimestamp, 0, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(IntEntry::Create(kMaxTimestamp, kMinTimestamp, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(ParameterBlockQueue, DefaultConstructedQueueIsEmpty) {
+  const ParameterBlockQueue<int> queue;
+
+  EXPECT_TRUE(queue.Empty());
+  EXPECT_EQ(queue.Size(), 0u);
+}
+
+TEST(AddEntry, AcceptsContiguousEntries) {
+  ParameterBlockQueue<int> queue;
+  absl::StatusOr<IntEntry> first_entry = IntEntry::Create(0, 10, 100);
+  absl::StatusOr<IntEntry> second_entry = IntEntry::Create(10, 20, 200);
+  ASSERT_THAT(first_entry, IsOk());
+  ASSERT_THAT(second_entry, IsOk());
+
+  const absl::Status first_status = queue.AddEntry(*std::move(first_entry));
+  const absl::Status second_status = queue.AddEntry(*std::move(second_entry));
+
+  EXPECT_THAT(first_status, IsOk());
+  EXPECT_THAT(second_status, IsOk());
+  EXPECT_FALSE(queue.Empty());
+  EXPECT_EQ(queue.Size(), 2u);
+}
+
+TEST(AddEntry, AcceptsEntriesWithGaps) {
+  ParameterBlockQueue<int> queue;
+  absl::StatusOr<IntEntry> first_entry = IntEntry::Create(0, 10, 100);
+  absl::StatusOr<IntEntry> second_entry = IntEntry::Create(25, 40, 200);
+  ASSERT_THAT(first_entry, IsOk());
+  ASSERT_THAT(second_entry, IsOk());
+
+  const absl::Status first_status = queue.AddEntry(*std::move(first_entry));
+  const absl::Status second_status = queue.AddEntry(*std::move(second_entry));
+
+  EXPECT_THAT(first_status, IsOk());
+  EXPECT_THAT(second_status, IsOk());
+  EXPECT_EQ(queue.Size(), 2u);
+}
+
+TEST(AddEntry, AcceptsNegativeTimestamps) {
+  ParameterBlockQueue<int> queue;
+  absl::StatusOr<IntEntry> first_entry = IntEntry::Create(-30, -10, 1);
+  absl::StatusOr<IntEntry> second_entry = IntEntry::Create(-10, 0, 2);
+  absl::StatusOr<IntEntry> third_entry = IntEntry::Create(0, 10, 3);
+  ASSERT_THAT(first_entry, IsOk());
+  ASSERT_THAT(second_entry, IsOk());
+  ASSERT_THAT(third_entry, IsOk());
+
+  const absl::Status first_status = queue.AddEntry(*std::move(first_entry));
+  const absl::Status second_status = queue.AddEntry(*std::move(second_entry));
+  const absl::Status third_status = queue.AddEntry(*std::move(third_entry));
+
+  EXPECT_THAT(first_status, IsOk());
+  EXPECT_THAT(second_status, IsOk());
+  EXPECT_THAT(third_status, IsOk());
+  EXPECT_EQ(queue.Size(), 3u);
+  EXPECT_THAT(queue.FindActiveEntry(-30), Optional(EntryIs(-30, -10, 1)));
+  EXPECT_THAT(queue.FindActiveEntry(-10), Optional(EntryIs(-10, 0, 2)));
+}
+
+TEST(AddEntry, RejectsOverlappingEntry) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  absl::StatusOr<IntEntry> overlapping_entry = IntEntry::Create(5, 15, 2);
+  ASSERT_THAT(overlapping_entry, IsOk());
+
+  const absl::Status status = queue.AddEntry(*std::move(overlapping_entry));
+
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(queue.Size(), 1u);
+}
+
+TEST(AddEntry, RejectsOneTickOverlapWithSecondEntry) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 10, 20, 2);
+  absl::StatusOr<IntEntry> overlapping_entry = IntEntry::Create(19, 25, 3);
+  ASSERT_THAT(overlapping_entry, IsOk());
+
+  const absl::Status status = queue.AddEntry(*std::move(overlapping_entry));
+
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(queue.Size(), 2u);
+}
+
+TEST(AddEntry, AcceptsContiguousEntryAfterRejectedOverlappingEntry) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  absl::StatusOr<IntEntry> overlapping_entry = IntEntry::Create(5, 25, 2);
+  ASSERT_THAT(overlapping_entry, IsOk());
+  ASSERT_THAT(queue.AddEntry(*std::move(overlapping_entry)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  absl::StatusOr<IntEntry> contiguous_entry = IntEntry::Create(10, 15, 3);
+  ASSERT_THAT(contiguous_entry, IsOk());
+
+  const absl::Status status = queue.AddEntry(*std::move(contiguous_entry));
+
+  EXPECT_THAT(status, IsOk());
+  EXPECT_EQ(queue.Size(), 2u);
+}
+
+TEST(AddEntry, RejectsOutOfOrderEntry) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 10, 20, 1);
+  absl::StatusOr<IntEntry> out_of_order_entry = IntEntry::Create(0, 5, 2);
+  ASSERT_THAT(out_of_order_entry, IsOk());
+
+  const absl::Status status = queue.AddEntry(*std::move(out_of_order_entry));
+
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(queue.Size(), 1u);
+}
+
+TEST(FindActiveEntry, ReturnsNulloptForEmptyQueue) {
+  const ParameterBlockQueue<int> queue;
+
+  EXPECT_EQ(queue.FindActiveEntry(0), std::nullopt);
+}
+
+TEST(FindActiveEntry, ReturnsEntryAtExactStartTimestamp) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 10, 20, 42);
+
+  EXPECT_THAT(queue.FindActiveEntry(10), Optional(EntryIs(10, 20, 42)));
+}
+
+TEST(FindActiveEntry, ReturnsEntryAtInteriorTimestamp) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 10, 20, 42);
+
+  EXPECT_THAT(queue.FindActiveEntry(15), Optional(EntryIs(10, 20, 42)));
+}
+
+TEST(FindActiveEntry, ReturnsNulloptAtExclusiveEndTimestamp) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 10, 20, 42);
+
+  EXPECT_EQ(queue.FindActiveEntry(20), std::nullopt);
+}
+
+TEST(FindActiveEntry, ReturnsNulloptBeforeFirstEntry) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 10, 20, 42);
+
+  EXPECT_EQ(queue.FindActiveEntry(9), std::nullopt);
+}
+
+TEST(FindActiveEntry, ReturnsNulloptForTimestampInGap) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 20, 30, 2);
+
+  EXPECT_EQ(queue.FindActiveEntry(10), std::nullopt);
+  EXPECT_EQ(queue.FindActiveEntry(15), std::nullopt);
+}
+
+TEST(FindActiveEntry, ReturnsMatchingEntryAcrossMultipleEntries) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 10, 20, 2);
+  AddEntryOrFail(queue, 30, 40, 3);
+
+  EXPECT_THAT(queue.FindActiveEntry(5), Optional(EntryIs(0, 10, 1)));
+  EXPECT_THAT(queue.FindActiveEntry(10), Optional(EntryIs(10, 20, 2)));
+  EXPECT_THAT(queue.FindActiveEntry(39), Optional(EntryIs(30, 40, 3)));
+}
+
+TEST(AnyEntryAvailable, ReturnsFalseForEmptyQueue) {
+  const ParameterBlockQueue<int> queue;
+
+  EXPECT_FALSE(queue.AnyEntryAvailable(0));
+}
+
+TEST(AnyEntryAvailable, ReturnsTrueAtStartAndInteriorAndFalseAtEndOrGap) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 10, 20, 1);
+  AddEntryOrFail(queue, 30, 40, 2);
+
+  EXPECT_FALSE(queue.AnyEntryAvailable(9));
+  EXPECT_TRUE(queue.AnyEntryAvailable(10));
+  EXPECT_TRUE(queue.AnyEntryAvailable(15));
+  EXPECT_FALSE(queue.AnyEntryAvailable(20));
+  EXPECT_FALSE(queue.AnyEntryAvailable(25));
+  EXPECT_TRUE(queue.AnyEntryAvailable(30));
+}
+
+}  // namespace
+}  // namespace iamf_tools
