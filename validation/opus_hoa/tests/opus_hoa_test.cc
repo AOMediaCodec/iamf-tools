@@ -204,6 +204,65 @@ TEST_P(CanonicalProjectionModeTest, Verify3OA_4OA) {
 INSTANTIATE_TEST_SUITE_P(Orders3_4, CanonicalProjectionModeTest,
                          testing::Values(3, 4));
 
+TEST(VerifyOpusAmbisonics, AcceptsLegacy3OAReferenceMatrix) {
+  constexpr int kChannelCount = 16;
+  constexpr int kSubstreamCount = 8;
+  constexpr int kCoupledSubstreamCount = 8;
+  const auto projection_config = AmbisonicsProjectionConfig::Create(
+      kChannelCount, kSubstreamCount, kCoupledSubstreamCount,
+      kIamfDemixingMatrix3OALegacy);
+  ABSL_CHECK_OK(projection_config);
+  std::vector<DecodedUleb128> substreams(kSubstreamCount);
+  std::iota(substreams.begin(), substreams.end(), 0);
+  const CodecConfigObu codec_config = MakeOpusCodecConfigObu(kCodecConfigId);
+  const AudioElementObu audio_element =
+      AudioElementObu::CreateForAmbisonics(
+          ObuHeader{.obu_type = kObuIaAudioElement}, kAudioElementId,
+          /*reserved=*/0, kCodecConfigId, substreams,
+          AmbisonicsConfig{*projection_config})
+          .value();
+
+  const std::vector<AudioElementVerificationResult> results =
+      RunVerificationOnElement(codec_config, audio_element);
+
+  ASSERT_EQ(results.size(), 1);
+  EXPECT_EQ(results[0].status, VerificationStatus::kCanonical);
+  EXPECT_EQ(results[0].order, 3);
+  EXPECT_EQ(results[0].ambisonics_mode,
+            AmbisonicsConfig::kAmbisonicsModeProjection);
+}
+
+TEST(VerifyOpusAmbisonics, RejectsPerturbed3OAReferenceMatrix) {
+  constexpr int kChannelCount = 16;
+  constexpr int kSubstreamCount = 8;
+  constexpr int kCoupledSubstreamCount = 8;
+  std::vector<int16_t> matrix(kIamfDemixingMatrix3OA.begin(),
+                              kIamfDemixingMatrix3OA.end());
+  matrix[0] += 1;
+  const auto projection_config = AmbisonicsProjectionConfig::Create(
+      kChannelCount, kSubstreamCount, kCoupledSubstreamCount, matrix);
+  ABSL_CHECK_OK(projection_config);
+  std::vector<DecodedUleb128> substreams(kSubstreamCount);
+  std::iota(substreams.begin(), substreams.end(), 0);
+  const CodecConfigObu codec_config = MakeOpusCodecConfigObu(kCodecConfigId);
+  const AudioElementObu audio_element =
+      AudioElementObu::CreateForAmbisonics(
+          ObuHeader{.obu_type = kObuIaAudioElement}, kAudioElementId,
+          /*reserved=*/0, kCodecConfigId, substreams,
+          AmbisonicsConfig{*projection_config})
+          .value();
+
+  const std::vector<AudioElementVerificationResult> results =
+      RunVerificationOnElement(codec_config, audio_element);
+
+  ASSERT_EQ(results.size(), 1);
+  EXPECT_EQ(results[0].status, VerificationStatus::kCustom);
+  EXPECT_EQ(results[0].order, 3);
+  EXPECT_EQ(results[0].custom_rationale,
+            "Demixing matrix coefficients diverge from Opus Channel Mapping "
+            "Family 3 reference.");
+}
+
 class CustomProjectionMatrixTest : public testing::TestWithParam<int> {};
 
 TEST_P(CustomProjectionMatrixTest, Verify3OA_4OA) {

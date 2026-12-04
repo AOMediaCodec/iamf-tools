@@ -17,8 +17,10 @@ The verifier checks if Opus Ambisonics Audio Elements adhere to recommended
 practices:
 
 *   **0OA to 2OA**: Use **MONO** mode (0).
-*   **3OA to 4OA**: Use **PROJECTION** mode (1) with the reference Opus demixing
-    matrix coefficients.
+*   **3OA**: Use **PROJECTION** mode (1) with either the updated libopus
+    reference demixing matrix or the legacy libopus 1.6.1 reference matrix.
+*   **4OA**: Use **PROJECTION** mode (1) with the libopus reference demixing
+    matrix.
 *   **PROJECTION mode**: `coupled_substream_count` should be the floor of half
     the total input channel count.
 

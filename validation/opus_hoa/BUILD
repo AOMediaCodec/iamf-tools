@@ -17,6 +17,7 @@ cc_library(
         "//iamf/obu:ambisonics_config",
         "//iamf/obu:audio_element",
         "//iamf/obu:codec_config",
+        "@abseil-cpp//absl/log:absl_log",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",

@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/absl_log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_join.h"
@@ -37,6 +38,26 @@ namespace {
 constexpr int kMaxAmbisonicsOrder = 4;
 // Recommendation is to use MONO mode (0) for orders <= 2.
 constexpr int kMaxMonoAmbisonicsOrder = 2;
+
+bool IsCanonicalDemixingMatrix(int order, uint32_t audio_element_id,
+                               absl::Span<const int16_t> demixing_matrix) {
+  if (order == 3) {
+    if (demixing_matrix == absl::MakeConstSpan(kIamfDemixingMatrix3OA)) {
+      return true;
+    }
+    if (demixing_matrix == absl::MakeConstSpan(kIamfDemixingMatrix3OALegacy)) {
+      ABSL_LOG(INFO) << "[Audio Element ID: " << audio_element_id
+                     << "] 3OA demixing matrix matches legacy libopus 1.6.1 "
+                        "reference matrix.";
+      return true;
+    }
+    return false;
+  }
+  if (order == 4) {
+    return demixing_matrix == absl::MakeConstSpan(kIamfDemixingMatrix4OA);
+  }
+  return true;
+}
 
 absl::StatusOr<DescriptorObus> ParseIamfFile(const std::string& file_path) {
   constexpr int64_t kBufferCapacity = 1024 * 1024;  // 1 MB buffer capacity.
@@ -139,17 +160,14 @@ absl::StatusOr<std::vector<AudioElementVerificationResult>> VerifyAudioElements(
             "total input channel count.");
       }
 
-      if (result.order == 3 || result.order == 4) {
-        absl::Span<const int16_t> target_matrix =
-            (result.order == 3) ? absl::MakeConstSpan(kIamfDemixingMatrix3OA)
-                                : absl::MakeConstSpan(kIamfDemixingMatrix4OA);
-
-        if (ambisonics_config.GetDemixingMatrix() != target_matrix) {
-          result.status = VerificationStatus::kCustom;
-          custom_rationales.push_back(
-              "Demixing matrix coefficients diverge from Opus Channel Mapping "
-              "Family 3 reference.");
-        }
+      if ((result.order == 3 || result.order == 4) &&
+          !IsCanonicalDemixingMatrix(
+              result.order, result.audio_element_id,
+              projection_config.GetDemixingMatrixView())) {
+        result.status = VerificationStatus::kCustom;
+        custom_rationales.push_back(
+            "Demixing matrix coefficients diverge from Opus Channel Mapping "
+            "Family 3 reference.");
       }
     }
 
