@@ -27,7 +27,7 @@ bazel_dep(name = "protobuf", version = "36.0.bcr.1")
 
 # Testing dependencies.
 bazel_dep(name = "abseil-py", version = "2.1.0", dev_dependency = True)
-bazel_dep(name = "fuzztest", version = "20260629.0", dev_dependency = True)
+bazel_dep(name = "fuzztest", version = "20260629.0.bcr.1", dev_dependency = True)
 bazel_dep(name = "google_benchmark", version = "1.9.5", dev_dependency = True)
 bazel_dep(name = "googletest", version = "1.18.0", dev_dependency = True)
 
