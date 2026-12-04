@@ -1009,9 +1009,8 @@ TEST(
 
   std::unique_ptr<api::IamfDecoder> decoder;
   const api::IamfDecoder::Settings kMonoSettings = {
-      .requested_mix =
-          {.output_layout =
-               api::OutputLayout::kIAMF_SoundSystemExtension_0_1_0},
+      .requested_mix = {
+          .output_layout = api::OutputLayout::kIAMF_SoundSystemExtension_0_1_0},
       .requested_output_sample_type = api::OutputSampleType::kInt16LittleEndian,
   };
   ASSERT_TRUE(

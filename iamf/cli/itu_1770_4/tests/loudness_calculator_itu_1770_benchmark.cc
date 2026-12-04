@@ -34,11 +34,10 @@ constexpr uint32_t kSampleRate = 48000;
 static MixPresentationLayout GetSoundSystemLayout(
     LoudspeakersSsConventionLayout::SoundSystem sound_system,
     bool measure_true_peak) {
-  return {.loudness_layout = {.layout_type =
-                                  Layout::kLayoutTypeLoudspeakersSsConvention,
-                              .specific_layout =
-                                  LoudspeakersSsConventionLayout{
-                                      .sound_system = sound_system}},
+  return {.loudness_layout = {
+              .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+              .specific_layout =
+                  LoudspeakersSsConventionLayout{.sound_system = sound_system}},
           .loudness = {
               .true_peak = measure_true_peak
                                ? std::make_optional(

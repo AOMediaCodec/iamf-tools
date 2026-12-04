@@ -707,10 +707,10 @@ TEST(GenerateMixGainParameterBlocks,
       .parameter_id = kParameterId,
       .duration = 8,
       .constant_subblock_duration = 8,
-      .subblocks = {{.subblock_duration = 8,
-                     .parameter_data = MixGainParameterData::Make(
-                         AnimatedParameterData<int16_t>::MakeLinear(100,
-                                                                    200))}},
+      .subblocks = {
+          {.subblock_duration = 8,
+           .parameter_data = MixGainParameterData::Make(
+               AnimatedParameterData<int16_t>::MakeLinear(100, 200))}},
       .start_timestamp = 0,
   };
   ASSERT_THAT(generator.AddMetadata(metadata), IsOk());

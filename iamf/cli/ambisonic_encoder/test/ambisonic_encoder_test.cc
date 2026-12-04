@@ -55,7 +55,7 @@ TEST(AmbisonicEncoderTest, TestOneSampleBufferOneSource) {
    0.000000000000f,  0.000000000000f,  0.000000000000f,  0.000000000000f,
   -1.000000000000f,  0.000000000000f,  0.000000000000f,  0.000000000000f}},
           // clang-format on
-      };
+  };
 
   // Evaluation precision.
   const float kEpsilon = 1e-7;

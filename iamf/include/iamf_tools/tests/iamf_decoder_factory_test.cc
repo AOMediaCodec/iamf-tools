@@ -69,14 +69,14 @@ using ::iamf_tools::api::IamfDecoderFactory;
 
 TEST(Create, SucceedsWithSimpleSettings) {
   IamfDecoderFactory::Settings settings = {
-      .requested_mix =
-          {.output_layout =
-               iamf_tools::api::OutputLayout::kItu2051_SoundSystemA_0_2_0},
+      .requested_mix = {
+          .output_layout =
+              iamf_tools::api::OutputLayout::kItu2051_SoundSystemA_0_2_0},
       .channel_ordering = iamf_tools::api::ChannelOrdering::kIamfOrdering,
-      .requested_profile_versions =
-          {iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
+      .requested_profile_versions = {
+          iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
       .requested_output_sample_type =
           iamf_tools::api::OutputSampleType::kInt32LittleEndian,
   };
@@ -89,10 +89,10 @@ TEST(Create, SucceedsWithBinauralOutput) {
       .requested_mix = {.output_layout =
                             iamf_tools::api::OutputLayout::kIAMF_Binaural},
       .channel_ordering = iamf_tools::api::ChannelOrdering::kIamfOrdering,
-      .requested_profile_versions =
-          {iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
+      .requested_profile_versions = {
+          iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
       .requested_output_sample_type =
           iamf_tools::api::OutputSampleType::kInt32LittleEndian,
   };
@@ -102,11 +102,10 @@ TEST(Create, SucceedsWithBinauralOutput) {
 
 TEST(Create, SucceedsWithCustomTrimmingSettings) {
   IamfDecoderFactory::Settings settings = {
-      .trimming_settings =
-          {
-              .trim_beginning = false,
-              .trim_end = false,
-          },
+      .trimming_settings = {
+          .trim_beginning = false,
+          .trim_end = false,
+      },
   };
   auto decoder = IamfDecoderFactory::Create(settings);
   EXPECT_NE(decoder, nullptr);
@@ -119,14 +118,14 @@ TEST(Create, SucceedsWithEmptySettings) {
 
 TEST(CreateFromDescriptors, SucceedsWithSimpleSettings) {
   IamfDecoderFactory::Settings settings = {
-      .requested_mix =
-          {.output_layout =
-               iamf_tools::api::OutputLayout::kItu2051_SoundSystemA_0_2_0},
+      .requested_mix = {
+          .output_layout =
+              iamf_tools::api::OutputLayout::kItu2051_SoundSystemA_0_2_0},
       .channel_ordering = iamf_tools::api::ChannelOrdering::kIamfOrdering,
-      .requested_profile_versions =
-          {iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
+      .requested_profile_versions = {
+          iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
       .requested_output_sample_type =
           iamf_tools::api::OutputSampleType::kInt32LittleEndian,
   };
@@ -141,10 +140,10 @@ TEST(CreateFromDescriptors, SucceedsWithBinauralOutput) {
       .requested_mix = {.output_layout =
                             iamf_tools::api::OutputLayout::kIAMF_Binaural},
       .channel_ordering = iamf_tools::api::ChannelOrdering::kIamfOrdering,
-      .requested_profile_versions =
-          {iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
+      .requested_profile_versions = {
+          iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
       .requested_output_sample_type =
           iamf_tools::api::OutputSampleType::kInt32LittleEndian,
   };
@@ -156,14 +155,14 @@ TEST(CreateFromDescriptors, SucceedsWithBinauralOutput) {
 
 TEST(CreateFromDescriptors, FailsWithIncompleteDescriptorObus) {
   IamfDecoderFactory::Settings settings = {
-      .requested_mix =
-          {.output_layout =
-               iamf_tools::api::OutputLayout::kItu2051_SoundSystemA_0_2_0},
+      .requested_mix = {
+          .output_layout =
+              iamf_tools::api::OutputLayout::kItu2051_SoundSystemA_0_2_0},
       .channel_ordering = iamf_tools::api::ChannelOrdering::kIamfOrdering,
-      .requested_profile_versions =
-          {iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseProfile,
-           iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
+      .requested_profile_versions = {
+          iamf_tools::api::ProfileVersion::kIamfSimpleProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseProfile,
+          iamf_tools::api::ProfileVersion::kIamfBaseEnhancedProfile},
       .requested_output_sample_type =
           iamf_tools::api::OutputSampleType::kInt32LittleEndian,
   };

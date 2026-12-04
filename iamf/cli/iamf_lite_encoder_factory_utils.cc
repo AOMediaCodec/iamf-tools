@@ -376,31 +376,26 @@ absl::StatusOr<MixPresentationObu> CreateMixPresentationObu(
       .audio_elements = {SubMixAudioElement{
           .audio_element_id = audio_element_id,
           .localized_element_annotations = {kDefaultAudioElementAnnotation},
-          .rendering_config =
-              RenderingConfig{
-                  .headphones_rendering_mode = RenderingConfig::
-                      kHeadphonesRenderingModeBinauralWorldLocked,
-              },
+          .rendering_config = RenderingConfig{
+              .headphones_rendering_mode =
+                  RenderingConfig::kHeadphonesRenderingModeBinauralWorldLocked,
+          },
           .element_mix_gain = element_mix_gain,
       }},
       .output_mix_gain = output_mix_gain,
       .layouts = {MixPresentationLayout{
-          .loudness_layout =
-              Layout{
-                  .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-                  .specific_layout =
-                      LoudspeakersSsConventionLayout{
-                          .sound_system = LoudspeakersSsConventionLayout::
-                              kSoundSystemA_0_2_0,
-                          .reserved = 0,
-                      },
+          .loudness_layout = Layout{
+              .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+              .specific_layout = LoudspeakersSsConventionLayout{
+                  .sound_system =
+                      LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0,
+                  .reserved = 0,
               },
-          .loudness =
-              LoudnessInfo{
-                  .integrated_loudness =
-                      QFormatOrFloatingPoint::MakeFromQ7_8(0),
-                  .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(0),
-              },
+          },
+          .loudness = LoudnessInfo{
+              .integrated_loudness = QFormatOrFloatingPoint::MakeFromQ7_8(0),
+              .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(0),
+          },
       }},
   }};
 

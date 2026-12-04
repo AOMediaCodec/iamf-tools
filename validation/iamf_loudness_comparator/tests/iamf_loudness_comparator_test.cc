@@ -57,12 +57,10 @@ MixPresentationObu CreateMixPresentationWithLayouts(
 
   for (const auto& info : layouts_info) {
     MixPresentationLayout layout{
-        .loudness_layout = {.layout_type =
-                                Layout::kLayoutTypeLoudspeakersSsConvention,
-                            .specific_layout =
-                                LoudspeakersSsConventionLayout{
-                                    .sound_system = info.sound_system,
-                                    .reserved = 0}},
+        .loudness_layout = {
+            .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+            .specific_layout = LoudspeakersSsConventionLayout{
+                .sound_system = info.sound_system, .reserved = 0}},
         .loudness = {
             .integrated_loudness =
                 iamf_tools::QFormatOrFloatingPoint::CreateFromFloatingPoint(

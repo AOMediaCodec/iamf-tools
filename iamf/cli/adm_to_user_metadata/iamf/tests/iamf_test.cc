@@ -80,27 +80,27 @@ const ADM& GetAdmWithStereoAndToaObjectsWithoutAudioProgramme() {
 
 const ADM& GetAdmWithStereoAndToaObjectsAndTwoAudioProgrammes() {
   static const absl::NoDestructor<ADM> kAdmWithStereoAndToaObjects(
-      {.audio_programmes =
-           {{
-                .id = "ProgrammeIdWithTwoAudioObjects",
-                .audio_content_id_refs = {"AudioContentIdWithTwoObjects"},
-            },
-            {
-                .id = "ProgrammeIdWithOneAudioObject",
-                .audio_content_id_refs = {"AudioContentIdWithOneObject"},
-            }},
-       .audio_contents = {{
-                              .id = "AudioContentIdWithTwoObjects",
-                              .audio_object_id_ref =
-                                  {std::string(kStereoAudioObjectId),
-                                   std::string(
-                                       kThirdOrderAmbisonicsAudioObjectId)},
-                          },
-                          {
-                              .id = "AudioContentIdWithOneObject",
-                              .audio_object_id_ref = {std::string(
-                                  kThirdOrderAmbisonicsAudioObjectId)},
-                          }},
+      {.audio_programmes = {
+           {
+               .id = "ProgrammeIdWithTwoAudioObjects",
+               .audio_content_id_refs = {"AudioContentIdWithTwoObjects"},
+           },
+           {
+               .id = "ProgrammeIdWithOneAudioObject",
+               .audio_content_id_refs = {"AudioContentIdWithOneObject"},
+           }},
+       .audio_contents = {
+           {
+               .id = "AudioContentIdWithTwoObjects",
+               .audio_object_id_ref = {
+                   std::string(kStereoAudioObjectId),
+                   std::string(kThirdOrderAmbisonicsAudioObjectId)},
+           },
+           {
+               .id = "AudioContentIdWithOneObject",
+               .audio_object_id_ref = {
+                   std::string(kThirdOrderAmbisonicsAudioObjectId)},
+           }},
        .audio_objects = {GetStereoAudioObject(),
                          GetThirdOrderAmbisonicsAudioObject()}});
   return *kAdmWithStereoAndToaObjects;
@@ -116,16 +116,15 @@ const ADM& GetAdmWithComplementaryGroups() {
        }},
        .audio_contents = {{
            .id = "AudioContentIdWithComplemntaryGroup",
-           .audio_object_id_ref = {std::string(
-               kStereoWithComplementaryGroupId)},
+           .audio_object_id_ref = {
+               std::string(kStereoWithComplementaryGroupId)},
        }},
        .audio_objects = {{.id = std::string(kStereoWithComplementaryGroupId),
-                          .audio_pack_format_id_refs =
-                              {
-                                  std::string(kStereoAudioPackFormatId),
-                              },
-                          .audio_comple_object_id_ref = {std::string(
-                              kThirdOrderAmbisonicsAudioObjectId)}},
+                          .audio_pack_format_id_refs = {
+                              std::string(kStereoAudioPackFormatId),
+                          },
+                          .audio_comple_object_id_ref = {
+                              std::string(kThirdOrderAmbisonicsAudioObjectId)}},
                          GetThirdOrderAmbisonicsAudioObject()}});
   return *kAdmWithComplementaryGroups;
 }

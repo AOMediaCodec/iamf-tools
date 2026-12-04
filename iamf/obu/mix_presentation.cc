@@ -253,12 +253,11 @@ absl::Status MixPresentationSubMix::ReadAndValidate(int32_t count_label,
                          "continue decoding.";
 
     layouts.push_back(
-        {.loudness_layout =
-             {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-              .specific_layout =
-                  LoudspeakersSsConventionLayout{
-                      .sound_system =
-                          LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0}},
+        {.loudness_layout = {
+             .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+             .specific_layout = LoudspeakersSsConventionLayout{
+                 .sound_system =
+                     LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0}},
          .loudness =
              layouts.empty() ? LoudnessInfo() : layouts.back().loudness});
   }

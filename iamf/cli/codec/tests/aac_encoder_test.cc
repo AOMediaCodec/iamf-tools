@@ -63,10 +63,10 @@ class AacEncoderTest : public EncoderTestBase, public testing::Test {
       .buffer_size_db_ = 0,
       .max_bitrate_ = 0,
       .average_bit_rate_ = 0,
-      .decoder_specific_info_ =
-          {.audio_specific_config =
-               {.sample_frequency_index_ =
-                    AudioSpecificConfig::SampleFrequencyIndex::k64000}},
+      .decoder_specific_info_ = {
+          .audio_specific_config = {
+              .sample_frequency_index_ =
+                  AudioSpecificConfig::SampleFrequencyIndex::k64000}},
   };
   iamf_tools_cli_proto::AacEncoderMetadata aac_encoder_metadata_ = {};
 };  // namespace iamf_tools

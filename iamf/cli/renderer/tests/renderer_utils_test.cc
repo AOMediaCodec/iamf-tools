@@ -43,10 +43,9 @@ TEST(LookupOutputKeyFromPlaybackLayout, SucceedsForChannelBasedLayout) {
   EXPECT_THAT(
       LookupOutputKeyFromPlaybackLayout(
           {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-           .specific_layout =
-               LoudspeakersSsConventionLayout{
-                   .sound_system =
-                       LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0}}),
+           .specific_layout = LoudspeakersSsConventionLayout{
+               .sound_system =
+                   LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0}}),
       IsOk());
 }
 
@@ -54,10 +53,9 @@ TEST(LookupOutputKeyFromPlaybackLayout, SucceedsFor9_1_6) {
   EXPECT_THAT(
       LookupOutputKeyFromPlaybackLayout(
           {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-           .specific_layout =
-               LoudspeakersSsConventionLayout{
-                   .sound_system =
-                       LoudspeakersSsConventionLayout::kSoundSystem13_6_9_0}}),
+           .specific_layout = LoudspeakersSsConventionLayout{
+               .sound_system =
+                   LoudspeakersSsConventionLayout::kSoundSystem13_6_9_0}}),
       IsOk());
 }
 
@@ -65,10 +63,9 @@ TEST(LookupOutputKeyFromPlaybackLayout, SucceedsFor7_1_5_4) {
   EXPECT_THAT(
       LookupOutputKeyFromPlaybackLayout(
           {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-           .specific_layout =
-               LoudspeakersSsConventionLayout{
-                   .sound_system =
-                       LoudspeakersSsConventionLayout::kSoundSystem14_5_7_4}}),
+           .specific_layout = LoudspeakersSsConventionLayout{
+               .sound_system =
+                   LoudspeakersSsConventionLayout::kSoundSystem14_5_7_4}}),
       IsOk());
 }
 

@@ -125,15 +125,13 @@ TEST(ValidateAndWrite, WritesAllOptionalFields) {
       .integrated_loudness = kIntegratedLoudness,
       .digital_peak = kDigitalPeak,
       .true_peak = kTruePeak,
-      .anchored_loudness =
-          AnchoredLoudness{
-              .anchor_elements =
-                  {{.anchor_element =
-                        AnchoredLoudnessElement::kAnchorElementAlbum,
-                    .anchored_loudness = kAnchoredLoudness0},
-                   {.anchor_element =
-                        AnchoredLoudnessElement::kAnchorElementDialogue,
-                    .anchored_loudness = kAnchoredLoudness1}}},
+      .anchored_loudness = AnchoredLoudness{
+          .anchor_elements = {
+              {.anchor_element = AnchoredLoudnessElement::kAnchorElementAlbum,
+               .anchored_loudness = kAnchoredLoudness0},
+              {.anchor_element =
+                   AnchoredLoudnessElement::kAnchorElementDialogue,
+               .anchored_loudness = kAnchoredLoudness1}}},
       .momentary_loudness = CreateMomentaryLoudness(),
       .layout_extension =
           LayoutExtension{.info_type = LoudnessInfo::kInfoTypeBitMask128,
@@ -577,12 +575,10 @@ TEST(ToString, FormatsFieldsAndSupportsAbslStringify) {
       .integrated_loudness = kIntegratedLoudness,
       .digital_peak = kDigitalPeak,
       .true_peak = kTruePeak,
-      .anchored_loudness =
-          AnchoredLoudness{
-              .anchor_elements =
-                  {{.anchor_element =
-                        AnchoredLoudnessElement::kAnchorElementAlbum,
-                    .anchored_loudness = kAnchoredLoudness1}}},
+      .anchored_loudness = AnchoredLoudness{
+          .anchor_elements = {
+              {.anchor_element = AnchoredLoudnessElement::kAnchorElementAlbum,
+               .anchored_loudness = kAnchoredLoudness1}}},
       .momentary_loudness = CreateMomentaryLoudness(),
       .layout_extension =
           LayoutExtension{.info_type = LoudnessInfo::kInfoTypeBitMask128,

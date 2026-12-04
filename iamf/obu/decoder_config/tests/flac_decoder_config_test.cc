@@ -124,12 +124,11 @@ TEST_F(FlacTest, CanContainAdditionalBlocks) {
       .header = {.block_type = FlacMetaBlockHeader::kFlacPicture},
       .payload = std::vector<uint8_t>{'a', 'b', 'c'}});
 
-  flac_decoder_config_.metadata_blocks_.push_back(FlacMetadataBlock{
-      .header =
-          {
-              .block_type = FlacMetaBlockHeader::kFlacApplication,
-          },
-      .payload = std::vector<uint8_t>{'d', 'e', 'f'}});
+  flac_decoder_config_.metadata_blocks_.push_back(
+      FlacMetadataBlock{.header = {
+                            .block_type = FlacMetaBlockHeader::kFlacApplication,
+                        },
+                        .payload = std::vector<uint8_t>{'d', 'e', 'f'}});
 
   expected_decoder_config_payload_ = {
       // `last_metadata_block_flag` and `block_type` fields.
@@ -174,10 +173,9 @@ TEST_F(FlacTest, CanContainAdditionalBlocks) {
 TEST_F(FlacTest, IllegalStreamInfoMustBeFirstBlock) {
   flac_decoder_config_.metadata_blocks_.insert(
       flac_decoder_config_.metadata_blocks_.begin(),
-      FlacMetadataBlock{.header =
-                            {
-                                .block_type = FlacMetaBlockHeader::kFlacPicture,
-                            },
+      FlacMetadataBlock{.header = {
+                            .block_type = FlacMetaBlockHeader::kFlacPicture,
+                        },
                         .payload = std::vector<uint8_t>{'a', 'b', 'c'}});
 
   ASSERT_EQ(flac_decoder_config_.metadata_blocks_.back().header.block_type,

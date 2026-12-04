@@ -40,9 +40,9 @@ AacDecoderConfig CreateAacDecoderConfig(
       .buffer_size_db_ = 0,
       .max_bitrate_ = 0,
       .average_bit_rate_ = 0,
-      .decoder_specific_info_ =
-          {.audio_specific_config = {.sample_frequency_index_ =
-                                         sample_frequency_index}},
+      .decoder_specific_info_ = {
+          .audio_specific_config = {.sample_frequency_index_ =
+                                        sample_frequency_index}},
   };
 }
 

@@ -54,46 +54,39 @@ constexpr DecodedUleb128 kMixPresentationId1 = 1;
 constexpr DecodedUleb128 kMixPresentationId2 = 2;
 constexpr Layout kLayoutA = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-    .specific_layout =
-        LoudspeakersSsConventionLayout{
-            .sound_system = LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0,
-        },
+    .specific_layout = LoudspeakersSsConventionLayout{
+        .sound_system = LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0,
+    },
 };
 constexpr Layout kLayoutB = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-    .specific_layout =
-        LoudspeakersSsConventionLayout{
-            .sound_system = LoudspeakersSsConventionLayout::kSoundSystemB_0_5_0,
-        },
+    .specific_layout = LoudspeakersSsConventionLayout{
+        .sound_system = LoudspeakersSsConventionLayout::kSoundSystemB_0_5_0,
+    },
 };
 constexpr Layout kLayoutC = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-    .specific_layout =
-        LoudspeakersSsConventionLayout{
-            .sound_system = LoudspeakersSsConventionLayout::kSoundSystemC_2_5_0,
-        },
+    .specific_layout = LoudspeakersSsConventionLayout{
+        .sound_system = LoudspeakersSsConventionLayout::kSoundSystemC_2_5_0,
+    },
 };
 constexpr Layout kLayoutD = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-    .specific_layout =
-        LoudspeakersSsConventionLayout{
-            .sound_system = LoudspeakersSsConventionLayout::kSoundSystemD_4_5_0,
-        },
+    .specific_layout = LoudspeakersSsConventionLayout{
+        .sound_system = LoudspeakersSsConventionLayout::kSoundSystemD_4_5_0,
+    },
 };
 constexpr Layout kLayoutE = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-    .specific_layout =
-        LoudspeakersSsConventionLayout{
-            .sound_system = LoudspeakersSsConventionLayout::kSoundSystemE_4_5_1,
-        },
+    .specific_layout = LoudspeakersSsConventionLayout{
+        .sound_system = LoudspeakersSsConventionLayout::kSoundSystemE_4_5_1,
+    },
 };
 constexpr Layout kLayout12 = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-    .specific_layout =
-        LoudspeakersSsConventionLayout{
-            .sound_system =
-                LoudspeakersSsConventionLayout::kSoundSystem12_0_1_0,
-        },
+    .specific_layout = LoudspeakersSsConventionLayout{
+        .sound_system = LoudspeakersSsConventionLayout::kSoundSystem12_0_1_0,
+    },
 };
 constexpr Layout kLayoutBinaural = {
     .layout_type = Layout::kLayoutTypeBinaural,

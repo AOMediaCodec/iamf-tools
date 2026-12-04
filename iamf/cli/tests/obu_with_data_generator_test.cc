@@ -1528,15 +1528,14 @@ INSTANTIATE_TEST_SUITE_P(
     LFE, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 1,
-                   .coupled_substream_count = 0,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutLFE}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 1,
+                 .coupled_substream_count = 0,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutLFE}}},
         .expected_substream_id_to_labels = {{0, {kLFE}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 1, .height = 0, .bottom = 0}}}));
@@ -1545,15 +1544,14 @@ INSTANTIATE_TEST_SUITE_P(
     StereoS, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 1,
-                   .coupled_substream_count = 1,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutStereoS}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 1,
+                 .coupled_substream_count = 1,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutStereoS}}},
         .expected_substream_id_to_labels = {{0, {kLs5, kRs5}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 2, .lfe = 0, .height = 0, .bottom = 0}}}));
@@ -1562,15 +1560,14 @@ INSTANTIATE_TEST_SUITE_P(
     StereoSS, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 1,
-                   .coupled_substream_count = 1,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutStereoSS}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 1,
+                 .coupled_substream_count = 1,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutStereoSS}}},
         .expected_substream_id_to_labels = {{0, {kLss7, kRss7}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 2, .lfe = 0, .height = 0, .bottom = 0}}}));
@@ -1579,15 +1576,14 @@ INSTANTIATE_TEST_SUITE_P(
     StereoTf, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 1,
-                   .coupled_substream_count = 1,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutStereoTF}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 1,
+                 .coupled_substream_count = 1,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutStereoTF}}},
         .expected_substream_id_to_labels = {{0, {kLtf4, kRtf4}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 0, .height = 2, .bottom = 0}}}));
@@ -1596,15 +1592,14 @@ INSTANTIATE_TEST_SUITE_P(
     StereoTB, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 1,
-                   .coupled_substream_count = 1,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutStereoTB}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 1,
+                 .coupled_substream_count = 1,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutStereoTB}}},
         .expected_substream_id_to_labels = {{0, {kLtb4, kRtb4}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 0, .height = 2, .bottom = 0}}}));
@@ -1613,15 +1608,14 @@ INSTANTIATE_TEST_SUITE_P(
     Top4Ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 2,
-                   .coupled_substream_count = 2,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutTop4Ch}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 2,
+                 .coupled_substream_count = 2,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutTop4Ch}}},
         .expected_substream_id_to_labels = {{0, {kLtf4, kRtf4}},
                                             {1, {kLtb4, kRtb4}}},
         .expected_channel_numbers_for_layer = {
@@ -1631,15 +1625,14 @@ INSTANTIATE_TEST_SUITE_P(
     Layout3_0_ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 2,
-                   .coupled_substream_count = 1,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayout3_0_ch}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 2,
+                 .coupled_substream_count = 1,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayout3_0_ch}}},
         .expected_substream_id_to_labels = {{0, {kL7, kR7}}, {1, {kCentre}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 3, .lfe = 0, .height = 0, .bottom = 0}}}));
@@ -1648,15 +1641,14 @@ INSTANTIATE_TEST_SUITE_P(
     Layout9_1_6, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1, 2, 3, 4, 5, 6, 7, 8},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 9,
-                   .coupled_substream_count = 7,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayout9_1_6_ch}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 9,
+                 .coupled_substream_count = 7,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayout9_1_6_ch}}},
         .expected_substream_id_to_labels = {{0, {kFLc, kFRc}},
                                             {1, {kFL, kFR}},
                                             {2, {kSiL, kSiR}},
@@ -1673,15 +1665,14 @@ INSTANTIATE_TEST_SUITE_P(
     StereoTpSi, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 1,
-                   .coupled_substream_count = 1,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutStereoTpSi}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 1,
+                 .coupled_substream_count = 1,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutStereoTpSi}}},
         .expected_substream_id_to_labels = {{0, {kTpSiL, kTpSiR}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 0, .height = 2, .bottom = 0}}}));
@@ -1690,18 +1681,16 @@ INSTANTIATE_TEST_SUITE_P(
     Top6Ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1, 2},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 3,
-                   .coupled_substream_count = 3,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutTop6Ch}}},
-        .expected_substream_id_to_labels = {{0, {kTpFL, kTpFR}},
-                                            {1, {kTpSiL, kTpSiR}},
-                                            {2, {kTpBL, kTpBR}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 3,
+                 .coupled_substream_count = 3,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutTop6Ch}}},
+        .expected_substream_id_to_labels = {
+            {0, {kTpFL, kTpFR}}, {1, {kTpSiL, kTpSiR}}, {2, {kTpBL, kTpBR}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 0, .height = 6, .bottom = 0}}}));
 
@@ -1709,15 +1698,14 @@ INSTANTIATE_TEST_SUITE_P(
     Layout10_2_9_3, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 16,
-                   .coupled_substream_count = 8,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayout10_2_9_3}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 16,
+                 .coupled_substream_count = 8,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayout10_2_9_3}}},
         .expected_substream_id_to_labels = {{0, {kFLc, kFRc}},
                                             {1, {kFL, kFR}},
                                             {2, {kSiL, kSiR}},
@@ -1741,15 +1729,14 @@ INSTANTIATE_TEST_SUITE_P(
     LfePair, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 2,
-                   .coupled_substream_count = 0,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutLfePair}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 2,
+                 .coupled_substream_count = 0,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutLfePair}}},
         .expected_substream_id_to_labels = {{0, {kLFE}}, {1, {kLFE2}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 2, .height = 0, .bottom = 0}}}));
@@ -1758,15 +1745,14 @@ INSTANTIATE_TEST_SUITE_P(
     Bottom3Ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 2,
-                   .coupled_substream_count = 1,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutBottom3Ch}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 2,
+                 .coupled_substream_count = 1,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutBottom3Ch}}},
         .expected_substream_id_to_labels = {{0, {kBtFL, kBtFR}}, {1, {kBtFC}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 0, .height = 0, .bottom = 3}}}));
@@ -1775,15 +1761,14 @@ INSTANTIATE_TEST_SUITE_P(
     Layout7_1_5_4Ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 10,
-                   .coupled_substream_count = 7,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayout7_1_5_4Ch}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 10,
+                 .coupled_substream_count = 7,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayout7_1_5_4Ch}}},
         .expected_substream_id_to_labels = {{0, {kL7, kR7}},
                                             {1, {kLss7, kRss7}},
                                             {2, {kLrs7, kRrs7}},
@@ -1801,15 +1786,14 @@ INSTANTIATE_TEST_SUITE_P(
     Bottom4Ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 2,
-                   .coupled_substream_count = 2,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutBottom4Ch}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 2,
+                 .coupled_substream_count = 2,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutBottom4Ch}}},
         .expected_substream_id_to_labels = {{0, {kBtFL, kBtFR}},
                                             {1, {kBtBL, kBtBR}}},
         .expected_channel_numbers_for_layer = {
@@ -1819,15 +1803,14 @@ INSTANTIATE_TEST_SUITE_P(
     Top1Ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 1,
-                   .coupled_substream_count = 0,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutTop1Ch}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 1,
+                 .coupled_substream_count = 0,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutTop1Ch}}},
         .expected_substream_id_to_labels = {{0, {kTpC}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 0, .height = 1, .bottom = 0}}}));
@@ -1836,18 +1819,16 @@ INSTANTIATE_TEST_SUITE_P(
     Top5Ch, FinalizeScalableChannelLayoutConfigExpandedLayoutTest,
     Values(ExpandedLayoutTestCase{
         .substream_ids = {0, 1, 2},
-        .scalable_channel_layout_config =
-            {.channel_audio_layer_configs =
-                 {{.loudspeaker_layout =
-                       ChannelAudioLayerConfig::kLayoutExpanded,
-                   .output_gain_is_present_flag = false,
-                   .substream_count = 3,
-                   .coupled_substream_count = 2,
-                   .expanded_loudspeaker_layout =
-                       ChannelAudioLayerConfig::kExpandedLayoutTop5Ch}}},
-        .expected_substream_id_to_labels = {{0, {kLtf4, kRtf4}},
-                                            {1, {kLtb4, kRtb4}},
-                                            {2, {kTpC}}},
+        .scalable_channel_layout_config = {
+            .channel_audio_layer_configs = {
+                {.loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+                 .output_gain_is_present_flag = false,
+                 .substream_count = 3,
+                 .coupled_substream_count = 2,
+                 .expanded_loudspeaker_layout =
+                     ChannelAudioLayerConfig::kExpandedLayoutTop5Ch}}},
+        .expected_substream_id_to_labels = {
+            {0, {kLtf4, kRtf4}}, {1, {kLtb4, kRtb4}}, {2, {kTpC}}},
         .expected_channel_numbers_for_layer = {
             {.surround = 0, .lfe = 0, .height = 5, .bottom = 0}}}));
 

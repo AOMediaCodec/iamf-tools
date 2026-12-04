@@ -786,6 +786,16 @@ cc_library(
 )
 
 cc_library(
+    name = "parameter_block_queue",
+    hdrs = ["parameter_block_queue.h"],
+    deps = [
+        "//iamf/obu:types",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "parameter_block_with_data",
     hdrs = ["parameter_block_with_data.h"],
     deps = [

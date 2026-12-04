@@ -391,13 +391,12 @@ MixPresentationObu MakeMixPresentationObuWithAudioElementIdsInSubmixes(
   common_mix_gain_param_definition.default_mix_gain_ =
       QFormatOrFloatingPoint::MakeFromQ7_8(0);
   const std::vector<MixPresentationLayout> layouts = {
-      {.loudness_layout =
-           {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-            .specific_layout =
-                LoudspeakersSsConventionLayout{
-                    .sound_system =
-                        LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0,
-                    .reserved = 0}},
+      {.loudness_layout = {
+           .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+           .specific_layout = LoudspeakersSsConventionLayout{
+               .sound_system =
+                   LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0,
+               .reserved = 0}},
        .loudness = {
            .integrated_loudness = QFormatOrFloatingPoint::MakeFromQ7_8(0),
            .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(0)}}};
@@ -409,11 +408,11 @@ MixPresentationObu MakeMixPresentationObuWithAudioElementIdsInSubmixes(
       sub_mix_audio_elements.push_back(SubMixAudioElement{
           .audio_element_id = audio_element_id,
           .localized_element_annotations = {},
-          .rendering_config =
-              {.headphones_rendering_mode =
-                   RenderingConfig::kHeadphonesRenderingModeStereo,
-               .reserved = 0,
-               .rendering_config_extension_bytes = {}},
+          .rendering_config = {
+              .headphones_rendering_mode =
+                  RenderingConfig::kHeadphonesRenderingModeStereo,
+              .reserved = 0,
+              .rendering_config_extension_bytes = {}},
           .element_mix_gain = common_mix_gain_param_definition,
       });
     }

@@ -1,0 +1,158 @@
+/*
+ * Copyright (c) 2026, Alliance for Open Media. All rights reserved
+ *
+ * This source code is subject to the terms of the BSD 3-Clause Clear License
+ * and the Alliance for Open Media Patent License 1.0. If the BSD 3-Clause Clear
+ * License was not distributed with this source code in the LICENSE file, you
+ * can obtain it at www.aomedia.org/license/software-license/bsd-3-c-c. If the
+ * Alliance for Open Media Patent License 1.0 was not distributed with this
+ * source code in the PATENTS file, you can obtain it at
+ * www.aomedia.org/license/patent.
+ */
+
+#ifndef CLI_PARAMETER_BLOCK_QUEUE_H_
+#define CLI_PARAMETER_BLOCK_QUEUE_H_
+
+#include <cstddef>
+#include <deque>
+#include <optional>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "iamf/obu/types.h"
+
+namespace iamf_tools {
+
+/*!\brief Chronological queue of timestamped parameter entries.
+ *
+ * Stores non-overlapping entries covering half-open `[start_timestamp,
+ * end_timestamp)` intervals in increasing timestamp order. Parameter-specific
+ * policy (such as curve interpolation, default values, and fallback rules)
+ * belongs in the owning tracker rather than in this queue.
+ *
+ * \tparam T Value-typed payload stored for each timestamp interval.
+ */
+template <typename T>
+class ParameterBlockQueue {
+ public:
+  /*!\brief Single immutable timestamped entry stored in the queue.
+   *
+   * Enforces the invariant `start_timestamp() < end_timestamp()`.
+   */
+  class Entry {
+   public:
+    /*!\brief Creates a validated timestamped entry.
+     *
+     * \param start_timestamp Inclusive start timestamp of the entry.
+     * \param end_timestamp Exclusive end timestamp of the entry.
+     * \param data Payload associated with `[start_timestamp, end_timestamp)`.
+     * \return Validated `Entry` on success, or `absl::InvalidArgumentError` if
+     *         `start_timestamp >= end_timestamp`.
+     */
+    static absl::StatusOr<Entry> Create(InternalTimestamp start_timestamp,
+                                        InternalTimestamp end_timestamp,
+                                        T data);
+
+    /*!\brief Returns inclusive start timestamp of the entry. */
+    InternalTimestamp start_timestamp() const;
+
+    /*!\brief Returns exclusive end timestamp of the entry. */
+    InternalTimestamp end_timestamp() const;
+
+    /*!\brief Returns const reference to the entry payload. */
+    const T& data() const;
+
+   private:
+    Entry(InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+          T data);
+
+    InternalTimestamp start_timestamp_;
+    InternalTimestamp end_timestamp_;
+    T data_;
+  };
+
+  /*!\brief Constructs empty queue. */
+  ParameterBlockQueue() = default;
+
+  /*!\brief Appends validated timestamped entry to the queue.
+   *
+   * Entries must not overlap or precede previously added entries
+   * (`entry.start_timestamp() >= last_entry.end_timestamp()`).
+   *
+   * \param entry Validated timestamped entry to append.
+   * \return `absl::OkStatus()` on success, or `absl::InvalidArgumentError` if
+   *         the entry overlaps or precedes a previously added entry.
+   */
+  absl::Status AddEntry(Entry entry);
+
+  /*!\brief Evicts expired entries from the front of the queue.
+   *
+   * Removes every entry satisfying `entry.end_timestamp() <= cutoff_timestamp`
+   * from the front of the queue while retaining the chronologically latest
+   * evicted entry internally for monotonicity checks and
+   * `FindLatestEntryEndingAtOrBefore()` lookups.
+   *
+   * \param cutoff_timestamp Timestamp threshold; entries with
+   *        `end_timestamp() <= cutoff_timestamp` are evicted.
+   */
+  void EvictExpiredEntries(InternalTimestamp cutoff_timestamp);
+
+  /*!\brief Finds active entry covering `target_timestamp`.
+   *
+   * \param target_timestamp Timestamp to query (`start_timestamp() <=
+   *        target_timestamp < end_timestamp()`).
+   * \return Copy of matching entry on success, or `std::nullopt` if no queued
+   *         entry covers `target_timestamp`.
+   */
+  std::optional<Entry> FindActiveEntry(
+      InternalTimestamp target_timestamp) const;
+
+  /*!\brief Finds all entries overlapping `[start_timestamp, end_timestamp)`.
+   *
+   * \param start_timestamp Inclusive start of the query interval.
+   * \param end_timestamp Exclusive end of the query interval.
+   * \return Chronologically ordered copies of all entries overlapping
+   *         `[start_timestamp, end_timestamp)` (empty if none overlap), or
+   *         `absl::InvalidArgumentError` if `start_timestamp >= end_timestamp`.
+   */
+  absl::StatusOr<std::vector<Entry>> FindEntriesOverlappingWindow(
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) const;
+
+  /*!\brief Finds latest entry ending at or before `timestamp`.
+   *
+   * Searches currently queued entries first, then falls back to the latest
+   * evicted entry if its `end_timestamp() <= timestamp`.
+   *
+   * \param timestamp Inclusive upper bound on `entry.end_timestamp()`.
+   * \return Copy of chronologically latest entry satisfying
+   *         `entry.end_timestamp() <= timestamp`, or `std::nullopt` if no
+   *         queued or retained evicted entry ends at or before `timestamp`.
+   */
+  std::optional<Entry> FindLatestEntryEndingAtOrBefore(
+      InternalTimestamp timestamp) const;
+
+  /*!\brief Returns true if a queued entry covers `target_timestamp`.
+   *
+   * \param target_timestamp Timestamp to check.
+   * \return `true` if an entry satisfies `start_timestamp() <= target_timestamp
+   *         < end_timestamp()`; `false` otherwise.
+   */
+  bool AnyEntryAvailable(InternalTimestamp target_timestamp) const;
+
+  /*!\brief Returns true if no entries are currently queued. */
+  bool Empty() const;
+
+  /*!\brief Returns number of entries currently queued. */
+  size_t Size() const;
+
+ private:
+  std::deque<Entry> entries_;
+  // Retains the chronologically latest evicted entry so monotonicity checks and
+  // `FindLatestEntryEndingAtOrBefore()` lookups work seamlessly after eviction.
+  std::optional<Entry> last_evicted_entry_;
+};
+
+}  // namespace iamf_tools
+
+#endif  // CLI_PARAMETER_BLOCK_QUEUE_H_

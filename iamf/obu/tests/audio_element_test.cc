@@ -95,8 +95,8 @@ CommonAudioElementArgs CreateScalableAudioElementArgs() {
       .reserved = 0,
       .codec_config_id = 2,
       .substream_ids = {3},
-      .audio_element_params = {AudioElementParam{
-          CreateDemixingInfoParamDefinition(
+      .audio_element_params = {
+          AudioElementParam{CreateDemixingInfoParamDefinition(
               DemixingInfoParameterData::kDMixPMode1)}},
   };
 }
@@ -1747,8 +1747,8 @@ CommonAudioElementArgs CreateExtensionConfigAudioElementArgs(
       .reserved = 0,
       .codec_config_id = 2,
       .substream_ids = {3},
-      .audio_element_params = {AudioElementParam{
-          CreateDemixingInfoParamDefinition(
+      .audio_element_params = {
+          AudioElementParam{CreateDemixingInfoParamDefinition(
               DemixingInfoParameterData::kDMixPMode1)}},
   };
 }

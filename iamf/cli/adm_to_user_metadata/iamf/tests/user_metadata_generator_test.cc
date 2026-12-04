@@ -76,27 +76,27 @@ const ADM& GetAdmWithStereoAndToaObjectWithoutAudioProgrammes() {
 
 const ADM& GetAdmWithStereoAndToaObjectsAndTwoAudioProgrammes() {
   static const absl::NoDestructor<ADM> kAdmWithStereoAndToaObjects(
-      {.audio_programmes =
-           {{
-                .id = "ProgrammeIdWithTwoAudioObjects",
-                .audio_content_id_refs = {"AudioContentIdWithTwoObjects"},
-            },
-            {
-                .id = "ProgrammeIdWithOneAudioObject",
-                .audio_content_id_refs = {"AudioContentIdWithOneObject"},
-            }},
-       .audio_contents = {{
-                              .id = "AudioContentIdWithTwoObjects",
-                              .audio_object_id_ref =
-                                  {std::string(kStereoAudioObjectId),
-                                   std::string(
-                                       kThirdOrderAmbisonicsAudioObjectId)},
-                          },
-                          {
-                              .id = "AudioContentIdWithOneObject",
-                              .audio_object_id_ref = {std::string(
-                                  kThirdOrderAmbisonicsAudioObjectId)},
-                          }},
+      {.audio_programmes = {
+           {
+               .id = "ProgrammeIdWithTwoAudioObjects",
+               .audio_content_id_refs = {"AudioContentIdWithTwoObjects"},
+           },
+           {
+               .id = "ProgrammeIdWithOneAudioObject",
+               .audio_content_id_refs = {"AudioContentIdWithOneObject"},
+           }},
+       .audio_contents = {
+           {
+               .id = "AudioContentIdWithTwoObjects",
+               .audio_object_id_ref = {
+                   std::string(kStereoAudioObjectId),
+                   std::string(kThirdOrderAmbisonicsAudioObjectId)},
+           },
+           {
+               .id = "AudioContentIdWithOneObject",
+               .audio_object_id_ref = {
+                   std::string(kThirdOrderAmbisonicsAudioObjectId)},
+           }},
        .audio_objects = {GetStereoAudioObject(),
                          GetThirdOrderAmbisonicsAudioObject()}});
   return *kAdmWithStereoAndToaObjects;

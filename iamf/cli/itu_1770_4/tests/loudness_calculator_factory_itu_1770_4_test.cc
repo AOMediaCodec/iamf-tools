@@ -27,18 +27,17 @@ constexpr uint32_t kNumSamplesPerFrame = 1024;
 constexpr int32_t kRenderedSampleRate = 48000;
 
 const MixPresentationLayout kStereoMixPresentationLayout = {
-    .loudness_layout =
-        {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-         .specific_layout =
-             LoudspeakersSsConventionLayout{
-                 .sound_system =
-                     LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0}},
+    .loudness_layout = {
+        .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+        .specific_layout = LoudspeakersSsConventionLayout{
+            .sound_system =
+                LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0}},
     .loudness = {}};
 
 const MixPresentationLayout kUnknownExtensionLayout = {
-    .loudness_layout = {.layout_type = Layout::kLayoutTypeReserved0,
-                        .specific_layout =
-                            LoudspeakersReservedOrBinauralLayout{}},
+    .loudness_layout = {
+        .layout_type = Layout::kLayoutTypeReserved0,
+        .specific_layout = LoudspeakersReservedOrBinauralLayout{}},
     .loudness = {}};
 
 TEST(CreateLoudnessCalculator, ReturnsNonNullWhenLayoutIsKnown) {

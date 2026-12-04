@@ -107,10 +107,8 @@ class DefaultLayoutRendererTest : public ::testing::Test {
  public:
   DefaultLayoutRendererTest()
       : output_mix_gain_(GetDefaultMixGainParamDefinition()),
-        layout_(
-            {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-             .specific_layout =
-                 LoudspeakersSsConventionLayout{
+        layout_({.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+                 .specific_layout = LoudspeakersSsConventionLayout{
                      .sound_system =
                          LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0}}),
         rendered_samples_(

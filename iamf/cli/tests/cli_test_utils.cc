@@ -354,12 +354,10 @@ void AddMixPresentationObuWithConfigurableLayouts(
   std::vector<MixPresentationLayout> layouts;
   for (const auto& sound_system : sound_system_layouts) {
     layouts.push_back(
-        {.loudness_layout = {.layout_type =
-                                 Layout::kLayoutTypeLoudspeakersSsConvention,
-                             .specific_layout =
-                                 LoudspeakersSsConventionLayout{
-                                     .sound_system = sound_system,
-                                     .reserved = 0}},
+        {.loudness_layout = {
+             .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+             .specific_layout = LoudspeakersSsConventionLayout{
+                 .sound_system = sound_system, .reserved = 0}},
          .loudness = {
              .integrated_loudness = QFormatOrFloatingPoint::MakeFromQ7_8(0),
              .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(0)}});
@@ -372,11 +370,11 @@ void AddMixPresentationObuWithConfigurableLayouts(
     sub_mixes[0].audio_elements.push_back({
         .audio_element_id = audio_element_id,
         .localized_element_annotations = {},
-        .rendering_config =
-            {.headphones_rendering_mode =
-                 RenderingConfig::kHeadphonesRenderingModeStereo,
-             .reserved = 0,
-             .rendering_config_extension_bytes = {}},
+        .rendering_config = {
+            .headphones_rendering_mode =
+                RenderingConfig::kHeadphonesRenderingModeStereo,
+            .reserved = 0,
+            .rendering_config_extension_bytes = {}},
         .element_mix_gain = common_mix_gain_param_definition,
     });
   }

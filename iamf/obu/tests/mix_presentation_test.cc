@@ -86,30 +86,27 @@ class MixPresentationObuTest : public ObuTestBase, public testing::Test {
             {{.audio_elements = {{
                   .audio_element_id = 11,
                   .localized_element_annotations = {"Submix 1"},
-                  .rendering_config =
-                      {.headphones_rendering_mode =
-                           RenderingConfig::kHeadphonesRenderingModeStereo,
-                       .reserved = 0,
-                       .rendering_config_param_definitions = {},
-                       .rendering_config_extension_bytes = {}},
+                  .rendering_config = {
+                      .headphones_rendering_mode =
+                          RenderingConfig::kHeadphonesRenderingModeStereo,
+                      .reserved = 0,
+                      .rendering_config_param_definitions = {},
+                      .rendering_config_extension_bytes = {}},
               }},
-              .layouts =
-                  {{.loudness_layout =
-                        {.layout_type =
-                             Layout::kLayoutTypeLoudspeakersSsConvention,
-                         .specific_layout =
-                             LoudspeakersSsConventionLayout{
-                                 .sound_system =
-                                     LoudspeakersSsConventionLayout::
-                                         kSoundSystemA_0_2_0,
-                                 .reserved = 0}},
-                    .loudness = {.integrated_loudness =
-                                     QFormatOrFloatingPoint::MakeFromQ7_8(18),
-                                 .digital_peak =
-                                     QFormatOrFloatingPoint::MakeFromQ7_8(19),
-                                 .true_peak =
-                                     QFormatOrFloatingPoint::MakeFromQ7_8(
-                                         20)}}}}}),
+              .layouts = {
+                  {.loudness_layout = {
+                       .layout_type =
+                           Layout::kLayoutTypeLoudspeakersSsConvention,
+                       .specific_layout = LoudspeakersSsConventionLayout{
+                           .sound_system = LoudspeakersSsConventionLayout::
+                               kSoundSystemA_0_2_0,
+                           .reserved = 0}},
+                   .loudness = {
+                       .integrated_loudness =
+                           QFormatOrFloatingPoint::MakeFromQ7_8(18),
+                       .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(19),
+                       .true_peak =
+                           QFormatOrFloatingPoint::MakeFromQ7_8(20)}}}}}),
         mix_presentation_tags_(std::nullopt) {
     MixGainParamDefinition element_mix_gain(
         MakeScheduleInParameterBlockBaseArgs(/*parameter_id=*/12,
@@ -404,46 +401,41 @@ TEST_F(MixPresentationObuTest, MultipleSubmixesAndLayouts) {
       {.audio_elements = {{
            .audio_element_id = 21,
            .localized_element_annotations = {"Submix 2"},
-           .rendering_config = {.headphones_rendering_mode = RenderingConfig::
-                                    kHeadphonesRenderingModeBinauralWorldLocked,
-                                .reserved = 0,
-                                .rendering_config_param_definitions = {},
-                                .rendering_config_extension_bytes = {}},
+           .rendering_config = {
+               .headphones_rendering_mode =
+                   RenderingConfig::kHeadphonesRenderingModeBinauralWorldLocked,
+               .reserved = 0,
+               .rendering_config_param_definitions = {},
+               .rendering_config_extension_bytes = {}},
        }},
        .layouts = {
-           {.loudness_layout = {.layout_type = Layout::kLayoutTypeReserved0,
-                                .specific_layout =
-                                    LoudspeakersReservedOrBinauralLayout{
-                                        .reserved = 0}},
-            .loudness = {.integrated_loudness =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(28),
-                         .digital_peak =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(29),
-                         .true_peak =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(30)}},
+           {.loudness_layout = {
+                .layout_type = Layout::kLayoutTypeReserved0,
+                .specific_layout =
+                    LoudspeakersReservedOrBinauralLayout{.reserved = 0}},
+            .loudness = {
+                .integrated_loudness = QFormatOrFloatingPoint::MakeFromQ7_8(28),
+                .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(29),
+                .true_peak = QFormatOrFloatingPoint::MakeFromQ7_8(30)}},
 
-           {.loudness_layout =
-                {.layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
-                 .specific_layout =
-                     LoudspeakersSsConventionLayout{
-                         .sound_system = LoudspeakersSsConventionLayout::
-                             kSoundSystemA_0_2_0,
-                         .reserved = 0}},
-            .loudness = {.integrated_loudness =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(31),
-                         .digital_peak =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(32)}},
+           {.loudness_layout = {
+                .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+                .specific_layout = LoudspeakersSsConventionLayout{
+                    .sound_system =
+                        LoudspeakersSsConventionLayout::kSoundSystemA_0_2_0,
+                    .reserved = 0}},
+            .loudness = {
+                .integrated_loudness = QFormatOrFloatingPoint::MakeFromQ7_8(31),
+                .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(32)}},
 
-           {.loudness_layout = {.layout_type = Layout::kLayoutTypeBinaural,
-                                .specific_layout =
-                                    LoudspeakersReservedOrBinauralLayout{
-                                        .reserved = 0}},
-            .loudness = {.integrated_loudness =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(34),
-                         .digital_peak =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(35),
-                         .true_peak =
-                             QFormatOrFloatingPoint::MakeFromQ7_8(36)}},
+           {.loudness_layout = {
+                .layout_type = Layout::kLayoutTypeBinaural,
+                .specific_layout =
+                    LoudspeakersReservedOrBinauralLayout{.reserved = 0}},
+            .loudness = {
+                .integrated_loudness = QFormatOrFloatingPoint::MakeFromQ7_8(34),
+                .digital_peak = QFormatOrFloatingPoint::MakeFromQ7_8(35),
+                .true_peak = QFormatOrFloatingPoint::MakeFromQ7_8(36)}},
        }});
   MixGainParamDefinition element_mix_gain(MakeScheduleInParameterBlockBaseArgs(
       /*parameter_id=*/22, /*parameter_rate=*/23));
@@ -1292,12 +1284,12 @@ TEST(ReadSubMixAudioElementTest, AllFieldsPresent) {
   SubMixAudioElement expected_submix_audio_element = SubMixAudioElement{
       .audio_element_id = 11,
       .localized_element_annotations = {"Submix 1"},
-      .rendering_config =
-          {.headphones_rendering_mode =
-               RenderingConfig::kHeadphonesRenderingModeBinauralWorldLocked,
-           .element_gain_offset_config = ElementGainOffsetConfig::MakeValueType(
-               QFormatOrFloatingPoint::MakeFromQ7_8(
-                   std::numeric_limits<int16_t>::max()))},
+      .rendering_config = {
+          .headphones_rendering_mode =
+              RenderingConfig::kHeadphonesRenderingModeBinauralWorldLocked,
+          .element_gain_offset_config = ElementGainOffsetConfig::MakeValueType(
+              QFormatOrFloatingPoint::MakeFromQ7_8(
+                  std::numeric_limits<int16_t>::max()))},
       .element_mix_gain =
           MixGainParamDefinition(MakeScheduleInParameterBlockBaseArgs(
               /*parameter_id=*/0, /*parameter_rate=*/1))};

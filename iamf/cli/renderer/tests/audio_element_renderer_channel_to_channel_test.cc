@@ -411,21 +411,20 @@ TEST(RenderLabeledFrame,
   constexpr InternalSampleType kSymmetricLtf4Rtf4Input = kArbitrarySample4;
   constexpr InternalSampleType kSymmetricLtb4Rtb4Input = kArbitrarySample5;
   std::vector<std::vector<InternalSampleType>> rendered_samples;
-  RenderAndFlushExpectOk({.label_to_samples =
-                              {
-                                  {kL7, {kSymmetricL7R7Input}},
-                                  {kR7, {kSymmetricL7R7Input}},
-                                  {kCentre, {0.123456}},
-                                  {kLFE, {0.001234}},
-                                  {kLss7, {kSymmetricLss7Rss7Input}},
-                                  {kRss7, {kSymmetricLss7Rss7Input}},
-                                  {kLrs7, {kSymmetricLrs7Rss7Input}},
-                                  {kRrs7, {kSymmetricLrs7Rss7Input}},
-                                  {kLtf4, {kSymmetricLtf4Rtf4Input}},
-                                  {kRtf4, {kSymmetricLtf4Rtf4Input}},
-                                  {kLtb4, {kSymmetricLtb4Rtb4Input}},
-                                  {kRtb4, {kSymmetricLtb4Rtb4Input}},
-                              }},
+  RenderAndFlushExpectOk({.label_to_samples = {
+                              {kL7, {kSymmetricL7R7Input}},
+                              {kR7, {kSymmetricL7R7Input}},
+                              {kCentre, {0.123456}},
+                              {kLFE, {0.001234}},
+                              {kLss7, {kSymmetricLss7Rss7Input}},
+                              {kRss7, {kSymmetricLss7Rss7Input}},
+                              {kLrs7, {kSymmetricLrs7Rss7Input}},
+                              {kRrs7, {kSymmetricLrs7Rss7Input}},
+                              {kLtf4, {kSymmetricLtf4Rtf4Input}},
+                              {kRtf4, {kSymmetricLtf4Rtf4Input}},
+                              {kLtb4, {kSymmetricLtb4Rtb4Input}},
+                              {kRtb4, {kSymmetricLtb4Rtb4Input}},
+                          }},
                          renderer.get(), rendered_samples);
 
   EXPECT_EQ(rendered_samples.size(), 2);
@@ -442,15 +441,14 @@ TEST(RenderLabeledFrame, Renders5_1_0WithDemixingParametersToStereo) {
   std::vector<std::vector<InternalSampleType>> rendered_samples;
   RenderAndFlushExpectOk(
       {
-          .label_to_samples =
-              {
-                  {kL5, {1.0}},
-                  {kR5, {2.0}},
-                  {kCentre, {3.0}},
-                  {kLFE, {100.0}},  // LFE should be ignored.
-                  {kLs5, {4.0}},
-                  {kRs5, {5.0}},
-              },
+          .label_to_samples = {
+              {kL5, {1.0}},
+              {kR5, {2.0}},
+              {kCentre, {3.0}},
+              {kLFE, {100.0}},  // LFE should be ignored.
+              {kLs5, {4.0}},
+              {kRs5, {5.0}},
+          },
           .demixing_params = kDMixPMode1DownMixingParams,
       },
       renderer.get(), rendered_samples);
@@ -572,15 +570,14 @@ TEST(RenderLabeledFrame, LFEPassesThroughTo9_1_6) {
   ASSERT_NE(renderer, nullptr);
 
   std::vector<std::vector<InternalSampleType>> rendered_samples;
-  RenderAndFlushExpectOk({.label_to_samples =
-                              {
-                                  {kL5, {kArbitrarySample1}},
-                                  {kR5, {kArbitrarySample1}},
-                                  {kCentre, {kArbitrarySample1}},
-                                  {kLFE, {kLFESample}},
-                                  {kLs5, {kArbitrarySample1}},
-                                  {kRs5, {kArbitrarySample1}},
-                              }},
+  RenderAndFlushExpectOk({.label_to_samples = {
+                              {kL5, {kArbitrarySample1}},
+                              {kR5, {kArbitrarySample1}},
+                              {kCentre, {kArbitrarySample1}},
+                              {kLFE, {kLFESample}},
+                              {kLs5, {kArbitrarySample1}},
+                              {kRs5, {kArbitrarySample1}},
+                          }},
                          renderer.get(), rendered_samples);
 
   ASSERT_GE(rendered_samples.size(), k9_1_6LFEChannelIndex);
@@ -656,13 +653,13 @@ INSTANTIATE_TEST_SUITE_P(
           .expanded_layout_labeled_frame = {{kLs5, {kArbitrarySample1}},
                                             {kRs5, {kArbitrarySample2}}},
           .related_scalable_layout_config = k5_1_0ScalableChannelLayoutConfig,
-          .related_loudspeaker_layout_labeled_frame =
-              {{kL5, {0}},
-               {kR5, {0}},
-               {kCentre, {0}},
-               {kLFE, {0}},
-               {kLs5, {kArbitrarySample1}},
-               {kRs5, {kArbitrarySample2}}},
+          .related_loudspeaker_layout_labeled_frame = {
+              {kL5, {0}},
+              {kR5, {0}},
+              {kCentre, {0}},
+              {kLFE, {0}},
+              {kLs5, {kArbitrarySample1}},
+              {kRs5, {kArbitrarySample2}}},
           .output_layout = k3_1_2Layout}}));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -675,19 +672,19 @@ INSTANTIATE_TEST_SUITE_P(
                                             {kLtb4, {kArbitrarySample3}},
                                             {kRtb4, {kArbitrarySample4}}},
           .related_scalable_layout_config = k7_1_4ScalableChannelLayoutConfig,
-          .related_loudspeaker_layout_labeled_frame =
-              {{kL7, {0}},
-               {kR7, {0}},
-               {kCentre, {0}},
-               {kLFE, {0}},
-               {kLss7, {0}},
-               {kRss7, {0}},
-               {kLrs7, {0}},
-               {kRrs7, {0}},
-               {kLtf4, {kArbitrarySample1}},
-               {kRtf4, {kArbitrarySample2}},
-               {kLtb4, {kArbitrarySample3}},
-               {kRtb4, {kArbitrarySample4}}},
+          .related_loudspeaker_layout_labeled_frame = {
+              {kL7, {0}},
+              {kR7, {0}},
+              {kCentre, {0}},
+              {kLFE, {0}},
+              {kLss7, {0}},
+              {kRss7, {0}},
+              {kLrs7, {0}},
+              {kRrs7, {0}},
+              {kLtf4, {kArbitrarySample1}},
+              {kRtf4, {kArbitrarySample2}},
+              {kLtb4, {kArbitrarySample3}},
+              {kRtb4, {kArbitrarySample4}}},
           .output_layout = k3_1_2Layout}}));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -704,23 +701,23 @@ INSTANTIATE_TEST_SUITE_P(
           .related_scalable_layout_config =
               GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
                   ChannelAudioLayerConfig::kExpandedLayout9_1_6_ch),
-          .related_loudspeaker_layout_labeled_frame =
-              {{kFL, {0}},
-               {kFR, {0}},
-               {kFC, {0}},
-               {kLFE, {0}},
-               {kBL, {0}},
-               {kBR, {0}},
-               {kFLc, {0}},
-               {kFRc, {0}},
-               {kSiL, {0}},
-               {kSiR, {0}},
-               {kTpFL, {kArbitrarySample1}},
-               {kTpFR, {kArbitrarySample2}},
-               {kTpSiL, {kArbitrarySample3}},
-               {kTpSiR, {kArbitrarySample4}},
-               {kTpBL, {kArbitrarySample5}},
-               {kTpBR, {kArbitrarySample6}}},
+          .related_loudspeaker_layout_labeled_frame = {
+              {kFL, {0}},
+              {kFR, {0}},
+              {kFC, {0}},
+              {kLFE, {0}},
+              {kBL, {0}},
+              {kBR, {0}},
+              {kFLc, {0}},
+              {kFRc, {0}},
+              {kSiL, {0}},
+              {kSiR, {0}},
+              {kTpFL, {kArbitrarySample1}},
+              {kTpFR, {kArbitrarySample2}},
+              {kTpSiL, {kArbitrarySample3}},
+              {kTpSiR, {kArbitrarySample4}},
+              {kTpBL, {kArbitrarySample5}},
+              {kTpBR, {kArbitrarySample6}}},
           .output_layout = k3_1_2Layout}}));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -733,34 +730,33 @@ INSTANTIATE_TEST_SUITE_P(
           .related_scalable_layout_config =
               GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
                   ChannelAudioLayerConfig::kExpandedLayout10_2_9_3),
-          .related_loudspeaker_layout_labeled_frame =
-              {
-                  {kFLc, {0}},
-                  {kFRc, {0}},
-                  {kFL, {0}},
-                  {kFR, {0}},
-                  {kSiL, {0}},
-                  {kSiR, {0}},
-                  {kBL, {0}},
-                  {kBR, {0}},
-                  {kTpFL, {0}},
-                  {kTpFR, {0}},
-                  {kTpSiL, {0}},
-                  {kTpSiR, {0}},
-                  {kTpBL, {0}},
-                  {kTpBR, {0}},
-                  {kTpFL, {0}},
-                  {kBtFL, {0}},
-                  {kBtFR, {0}},
-                  {kFC, {0}},
-                  {kBC, {0}},
-                  {kTpFC, {0}},
-                  {kTpC, {0}},
-                  {kTpBC, {0}},
-                  {kBtFC, {0}},
-                  {kLFE, {kArbitrarySample1}},
-                  {kLFE2, {kArbitrarySample2}},
-              },
+          .related_loudspeaker_layout_labeled_frame = {
+              {kFLc, {0}},
+              {kFRc, {0}},
+              {kFL, {0}},
+              {kFR, {0}},
+              {kSiL, {0}},
+              {kSiR, {0}},
+              {kBL, {0}},
+              {kBR, {0}},
+              {kTpFL, {0}},
+              {kTpFR, {0}},
+              {kTpSiL, {0}},
+              {kTpSiR, {0}},
+              {kTpBL, {0}},
+              {kTpBR, {0}},
+              {kTpFL, {0}},
+              {kBtFL, {0}},
+              {kBtFR, {0}},
+              {kFC, {0}},
+              {kBC, {0}},
+              {kTpFC, {0}},
+              {kTpC, {0}},
+              {kTpBC, {0}},
+              {kBtFC, {0}},
+              {kLFE, {kArbitrarySample1}},
+              {kLFE2, {kArbitrarySample2}},
+          },
           .output_layout = k3_1_2Layout}}));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -774,34 +770,33 @@ INSTANTIATE_TEST_SUITE_P(
           .related_scalable_layout_config =
               GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
                   ChannelAudioLayerConfig::kExpandedLayout10_2_9_3),
-          .related_loudspeaker_layout_labeled_frame =
-              {
-                  {kFLc, {0}},
-                  {kFRc, {0}},
-                  {kFL, {0}},
-                  {kFR, {0}},
-                  {kSiL, {0}},
-                  {kSiR, {0}},
-                  {kBL, {0}},
-                  {kBR, {0}},
-                  {kTpFL, {0}},
-                  {kTpFR, {0}},
-                  {kTpSiL, {0}},
-                  {kTpSiR, {0}},
-                  {kTpBL, {0}},
-                  {kTpBR, {0}},
-                  {kTpFL, {0}},
-                  {kBtFL, {kArbitrarySample1}},
-                  {kBtFR, {kArbitrarySample2}},
-                  {kFC, {0}},
-                  {kBC, {0}},
-                  {kTpFC, {0}},
-                  {kTpC, {0}},
-                  {kTpBC, {0}},
-                  {kBtFC, {kArbitrarySample3}},
-                  {kLFE, {0}},
-                  {kLFE2, {0}},
-              },
+          .related_loudspeaker_layout_labeled_frame = {
+              {kFLc, {0}},
+              {kFRc, {0}},
+              {kFL, {0}},
+              {kFR, {0}},
+              {kSiL, {0}},
+              {kSiR, {0}},
+              {kBL, {0}},
+              {kBR, {0}},
+              {kTpFL, {0}},
+              {kTpFR, {0}},
+              {kTpSiL, {0}},
+              {kTpSiR, {0}},
+              {kTpBL, {0}},
+              {kTpBR, {0}},
+              {kTpFL, {0}},
+              {kBtFL, {kArbitrarySample1}},
+              {kBtFR, {kArbitrarySample2}},
+              {kFC, {0}},
+              {kBC, {0}},
+              {kTpFC, {0}},
+              {kTpC, {0}},
+              {kTpBC, {0}},
+              {kBtFC, {kArbitrarySample3}},
+              {kLFE, {0}},
+              {kLFE2, {0}},
+          },
           .output_layout = k3_1_2Layout}}));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -816,26 +811,25 @@ INSTANTIATE_TEST_SUITE_P(
           .related_scalable_layout_config =
               GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
                   ChannelAudioLayerConfig::kExpandedLayout7_1_5_4Ch),
-          .related_loudspeaker_layout_labeled_frame =
-              {
-                  {kL7, {0}},
-                  {kR7, {0}},
-                  {kLss7, {0}},
-                  {kRss7, {0}},
-                  {kLrs7, {0}},
-                  {kRrs7, {0}},
-                  {kLtf4, {0}},
-                  {kRtf4, {0}},
-                  {kLtb4, {0}},
-                  {kRtb4, {0}},
-                  {kBtFL, {kArbitrarySample1}},
-                  {kBtFR, {kArbitrarySample2}},
-                  {kBtBL, {kArbitrarySample3}},
-                  {kBtBR, {kArbitrarySample4}},
-                  {kCentre, {0}},
-                  {kTpC, {0}},
-                  {kLFE, {0}},
-              },
+          .related_loudspeaker_layout_labeled_frame = {
+              {kL7, {0}},
+              {kR7, {0}},
+              {kLss7, {0}},
+              {kRss7, {0}},
+              {kLrs7, {0}},
+              {kRrs7, {0}},
+              {kLtf4, {0}},
+              {kRtf4, {0}},
+              {kLtb4, {0}},
+              {kRtb4, {0}},
+              {kBtFL, {kArbitrarySample1}},
+              {kBtFR, {kArbitrarySample2}},
+              {kBtBL, {kArbitrarySample3}},
+              {kBtBR, {kArbitrarySample4}},
+              {kCentre, {0}},
+              {kTpC, {0}},
+              {kLFE, {0}},
+          },
           .output_layout = k3_1_2Layout}}));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -847,26 +841,25 @@ INSTANTIATE_TEST_SUITE_P(
           .related_scalable_layout_config =
               GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
                   ChannelAudioLayerConfig::kExpandedLayout7_1_5_4Ch),
-          .related_loudspeaker_layout_labeled_frame =
-              {
-                  {kL7, {0}},
-                  {kR7, {0}},
-                  {kLss7, {0}},
-                  {kRss7, {0}},
-                  {kLrs7, {0}},
-                  {kRrs7, {0}},
-                  {kLtf4, {0}},
-                  {kRtf4, {0}},
-                  {kLtb4, {0}},
-                  {kRtb4, {0}},
-                  {kBtFL, {0}},
-                  {kBtFR, {0}},
-                  {kBtBL, {0}},
-                  {kBtBR, {0}},
-                  {kCentre, {0}},
-                  {kTpC, {kArbitrarySample1}},
-                  {kLFE, {0}},
-              },
+          .related_loudspeaker_layout_labeled_frame = {
+              {kL7, {0}},
+              {kR7, {0}},
+              {kLss7, {0}},
+              {kRss7, {0}},
+              {kLrs7, {0}},
+              {kRrs7, {0}},
+              {kLtf4, {0}},
+              {kRtf4, {0}},
+              {kLtb4, {0}},
+              {kRtb4, {0}},
+              {kBtFL, {0}},
+              {kBtFR, {0}},
+              {kBtBL, {0}},
+              {kBtBR, {0}},
+              {kCentre, {0}},
+              {kTpC, {kArbitrarySample1}},
+              {kLFE, {0}},
+          },
           .output_layout = k3_1_2Layout}}));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -882,26 +875,25 @@ INSTANTIATE_TEST_SUITE_P(
           .related_scalable_layout_config =
               GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
                   ChannelAudioLayerConfig::kExpandedLayout7_1_5_4Ch),
-          .related_loudspeaker_layout_labeled_frame =
-              {
-                  {kL7, {0}},
-                  {kR7, {0}},
-                  {kLss7, {0}},
-                  {kRss7, {0}},
-                  {kLrs7, {0}},
-                  {kRrs7, {0}},
-                  {kLtf4, {kArbitrarySample1}},
-                  {kRtf4, {kArbitrarySample2}},
-                  {kLtb4, {kArbitrarySample3}},
-                  {kRtb4, {kArbitrarySample4}},
-                  {kBtFL, {0}},
-                  {kBtFR, {0}},
-                  {kBtBL, {0}},
-                  {kBtBR, {0}},
-                  {kCentre, {0}},
-                  {kTpC, {kArbitrarySample5}},
-                  {kLFE, {0}},
-              },
+          .related_loudspeaker_layout_labeled_frame = {
+              {kL7, {0}},
+              {kR7, {0}},
+              {kLss7, {0}},
+              {kRss7, {0}},
+              {kLrs7, {0}},
+              {kRrs7, {0}},
+              {kLtf4, {kArbitrarySample1}},
+              {kRtf4, {kArbitrarySample2}},
+              {kLtb4, {kArbitrarySample3}},
+              {kRtb4, {kArbitrarySample4}},
+              {kBtFL, {0}},
+              {kBtFR, {0}},
+              {kBtBL, {0}},
+              {kBtBR, {0}},
+              {kCentre, {0}},
+              {kTpC, {kArbitrarySample5}},
+              {kLFE, {0}},
+          },
           .output_layout = kSoundSystemH_9_10_3Layout}}));
 
 TEST(RenderLabeledFrame,

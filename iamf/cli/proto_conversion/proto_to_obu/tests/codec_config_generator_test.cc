@@ -165,9 +165,9 @@ void InitExpectedObuForAac(CodecConfigsById& expected_obus) {
            .max_bitrate_ = 0,
            .average_bit_rate_ = 0,
            .decoder_specific_info_{
-               .audio_specific_config =
-                   {.sample_frequency_index_ =
-                        AudioSpecificConfig::SampleFrequencyIndex::k48000}},
+               .audio_specific_config = {
+                   .sample_frequency_index_ =
+                       AudioSpecificConfig::SampleFrequencyIndex::k48000}},
        }});
   ASSERT_THAT(codec_config, IsOk());
   expected_obus.emplace(kCodecConfigId, *std::move(codec_config));
@@ -863,10 +863,9 @@ TEST(Generate, ConfiguresFlacWithExtraBlocks) {
           ->mutable_decoder_config_flac()
           ->add_metadata_blocks()));
   const auto kExpectedPictureBlock =
-      FlacMetadataBlock{.header =
-                            {
-                                .block_type = FlacMetaBlockHeader::kFlacPicture,
-                            },
+      FlacMetadataBlock{.header = {
+                            .block_type = FlacMetaBlockHeader::kFlacPicture,
+                        },
                         .payload = std::vector<uint8_t>({'a', 'b', 'c'})};
 
   CodecConfigGenerator codec_config_generator(codec_config_metadatas);
