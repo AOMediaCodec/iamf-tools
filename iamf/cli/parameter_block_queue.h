@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <deque>
+#include <iterator>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -99,12 +100,18 @@ class ParameterBlockQueue {
    *         the entry overlaps or precedes a previously added entry.
    */
   absl::Status AddEntry(Entry entry) {
-    if (!entries_.empty() &&
-        entry.start_timestamp() < entries_.back().end_timestamp()) {
+    std::optional<InternalTimestamp> last_end_timestamp;
+    if (!entries_.empty()) {
+      last_end_timestamp = entries_.back().end_timestamp();
+    } else if (last_evicted_entry_.has_value()) {
+      last_end_timestamp = last_evicted_entry_->end_timestamp();
+    }
+    if (last_end_timestamp.has_value() &&
+        entry.start_timestamp() < *last_end_timestamp) {
       return absl::InvalidArgumentError(
           absl::StrCat("Entry start_timestamp (", entry.start_timestamp(),
                        ") overlaps or precedes previous end_timestamp (",
-                       entries_.back().end_timestamp(), ")."));
+                       *last_end_timestamp, ")."));
     }
 
     entries_.push_back(std::move(entry));
@@ -121,7 +128,17 @@ class ParameterBlockQueue {
    * \param cutoff_timestamp Timestamp threshold; entries with
    *        `end_timestamp() <= cutoff_timestamp` are evicted.
    */
-  void EvictExpiredEntries(InternalTimestamp cutoff_timestamp);
+  void EvictExpiredEntries(InternalTimestamp cutoff_timestamp) {
+    while (entries_.size() > 1 &&
+           entries_[1].end_timestamp() <= cutoff_timestamp) {
+      entries_.pop_front();
+    }
+    if (!entries_.empty() &&
+        entries_.front().end_timestamp() <= cutoff_timestamp) {
+      last_evicted_entry_.emplace(std::move(entries_.front()));
+      entries_.pop_front();
+    }
+  }
 
   /*!\brief Finds active entry covering `target_timestamp`.
    *
@@ -175,7 +192,17 @@ class ParameterBlockQueue {
    *         queued or retained evicted entry ends at or before `timestamp`.
    */
   std::optional<Entry> FindLatestEntryEndingAtOrBefore(
-      InternalTimestamp timestamp) const;
+      InternalTimestamp timestamp) const {
+    const ConstIterator it = FindFirstEntryEndingAfter(timestamp);
+    if (it != entries_.begin()) {
+      return *std::prev(it);
+    }
+    if (last_evicted_entry_.has_value() &&
+        last_evicted_entry_->end_timestamp() <= timestamp) {
+      return last_evicted_entry_;
+    }
+    return std::nullopt;
+  }
 
   /*!\brief Returns true if a queued entry covers `target_timestamp`.
    *
