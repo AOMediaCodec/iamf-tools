@@ -148,7 +148,21 @@ class ParameterBlockQueue {
    *         `absl::InvalidArgumentError` if `start_timestamp >= end_timestamp`.
    */
   absl::StatusOr<std::vector<Entry>> FindEntriesOverlappingWindow(
-      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) const;
+      InternalTimestamp start_timestamp,
+      InternalTimestamp end_timestamp) const {
+    if (start_timestamp >= end_timestamp) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "Query start_timestamp (", start_timestamp,
+          ") must be strictly less than end_timestamp (", end_timestamp, ")."));
+    }
+
+    std::vector<Entry> overlapping_entries;
+    for (ConstIterator it = FindFirstEntryEndingAfter(start_timestamp);
+         it != entries_.end() && it->start_timestamp() < end_timestamp; ++it) {
+      overlapping_entries.push_back(*it);
+    }
+    return overlapping_entries;
+  }
 
   /*!\brief Finds latest entry ending at or before `timestamp`.
    *

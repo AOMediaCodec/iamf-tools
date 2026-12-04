@@ -27,9 +27,12 @@ namespace iamf_tools {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::ElementsAre;
 using ::testing::Eq;
+using ::testing::IsEmpty;
 using ::testing::Optional;
 using ::testing::Property;
 
@@ -283,6 +286,97 @@ TEST(FindActiveEntry, ReturnsMatchingEntryAcrossMultipleEntries) {
   EXPECT_THAT(queue.FindActiveEntry(5), Optional(EntryIs(0, 10, 1)));
   EXPECT_THAT(queue.FindActiveEntry(10), Optional(EntryIs(10, 20, 2)));
   EXPECT_THAT(queue.FindActiveEntry(39), Optional(EntryIs(30, 40, 3)));
+}
+
+TEST(FindEntriesOverlappingWindow, RejectsEmptyInterval) {
+  const ParameterBlockQueue<int> queue;
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(10, 10),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(FindEntriesOverlappingWindow, RejectsInvertedInterval) {
+  const ParameterBlockQueue<int> queue;
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(20, 10),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(FindEntriesOverlappingWindow, ReturnsEmptyVectorForEmptyQueue) {
+  const ParameterBlockQueue<int> queue;
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 10),
+              IsOkAndHolds(IsEmpty()));
+}
+
+TEST(FindEntriesOverlappingWindow, ReturnsSingleSpanningEntryForSubrangeQuery) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 100, 7);
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(20, 40),
+              IsOkAndHolds(ElementsAre(EntryIs(0, 100, 7))));
+}
+
+TEST(FindEntriesOverlappingWindow,
+     ReturnsMultipleContiguousEntriesWithinWindow) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 10, 20, 2);
+  AddEntryOrFail(queue, 20, 30, 3);
+  AddEntryOrFail(queue, 30, 40, 4);
+
+  EXPECT_THAT(
+      queue.FindEntriesOverlappingWindow(10, 30),
+      IsOkAndHolds(ElementsAre(EntryIs(10, 20, 2), EntryIs(20, 30, 3))));
+}
+
+TEST(FindEntriesOverlappingWindow,
+     IncludesPartiallyOverlappingStartAndEndEntries) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 10, 20, 2);
+  AddEntryOrFail(queue, 20, 30, 3);
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(5, 25),
+              IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(10, 20, 2),
+                                       EntryIs(20, 30, 3))));
+}
+
+TEST(FindEntriesOverlappingWindow, ExcludesEntriesStrictlyAfterQueryEnd) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 10, 20, 2);
+  AddEntryOrFail(queue, 25, 35, 3);
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(5, 15),
+              IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(10, 20, 2))));
+}
+
+TEST(FindEntriesOverlappingWindow, ReturnsEntriesOnBothSidesOfGap) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 20, 30, 2);
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(5, 25),
+              IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(20, 30, 2))));
+}
+
+TEST(FindEntriesOverlappingWindow,
+     ReturnsEmptyVectorForQueryInGapOrOutsideRange) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 10, 20, 1);
+  AddEntryOrFail(queue, 30, 40, 2);
+
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 5),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 10),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(20, 30),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(22, 28),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(40, 50),
+              IsOkAndHolds(IsEmpty()));
 }
 
 TEST(AnyEntryAvailable, ReturnsFalseForEmptyQueue) {
