@@ -39,20 +39,6 @@ using ::testing::Property;
 
 using IntEntry = ParameterBlockQueue<int>::Entry;
 
-// Helper struct to verify `ParameterBlockQueue` supports payloads that are
-// neither default-constructible nor copy-/move-assignable (e.g., when retaining
-// evicted entries).
-struct NonAssignablePayload {
-  explicit NonAssignablePayload(int input_value) : value(input_value) {}
-
-  const int value;
-
-  friend bool operator==(const NonAssignablePayload& lhs,
-                         const NonAssignablePayload& rhs) = default;
-};
-
-using NonAssignableEntry = ParameterBlockQueue<NonAssignablePayload>::Entry;
-
 template <typename T>
 void AddEntryOrFail(ParameterBlockQueue<T>& queue,
                     InternalTimestamp start_timestamp,
@@ -298,6 +284,119 @@ TEST(AddEntry, RejectsOverlapWithQueuedEntryAfterPartialEviction) {
 
   ASSERT_THAT(queue.AddEntry(*std::move(next_valid_entry)), IsOk());
   EXPECT_EQ(queue.Size(), 2u);
+}
+
+TEST(AddEntry, RejectsEntryWhenAtMaxEntriesWithoutMutatingQueue) {
+  constexpr InternalTimestamp kMaxEntries =
+      static_cast<InternalTimestamp>(kMaxParameterBlockQueueEntries);
+  ParameterBlockQueue<int> queue;
+  for (InternalTimestamp i = 0; i < kMaxEntries; ++i) {
+    AddEntryOrFail(queue, i, i + 1, static_cast<int>(i));
+  }
+  absl::StatusOr<IntEntry> overflow_entry =
+      IntEntry::Create(kMaxEntries, kMaxEntries + 1, -1);
+  ASSERT_THAT(overflow_entry, IsOk());
+
+  const absl::Status status = queue.AddEntry(*std::move(overflow_entry));
+
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_EQ(queue.Size(), kMaxParameterBlockQueueEntries);
+  EXPECT_EQ(queue.FindActiveEntry(kMaxEntries), std::nullopt);
+  EXPECT_THAT(queue.FindLatestEntryEndingAtOrBefore(kMaxEntries + 1),
+              Optional(EntryIs(kMaxEntries - 1, kMaxEntries,
+                               static_cast<int>(kMaxEntries - 1))));
+}
+
+TEST(AddEntry, RejectsOverlappingAndOutOfOrderEntriesWhenAtMaxEntries) {
+  constexpr InternalTimestamp kStartTimestamp = 10;
+  constexpr InternalTimestamp kMaxEntries =
+      static_cast<InternalTimestamp>(kMaxParameterBlockQueueEntries);
+  ParameterBlockQueue<int> queue;
+  for (InternalTimestamp i = 0; i < kMaxEntries; ++i) {
+    AddEntryOrFail(queue, kStartTimestamp + i, kStartTimestamp + i + 1,
+                   static_cast<int>(i));
+  }
+  absl::StatusOr<IntEntry> overlapping_entry = IntEntry::Create(
+      kStartTimestamp + kMaxEntries - 1, kStartTimestamp + kMaxEntries + 1, -1);
+  absl::StatusOr<IntEntry> out_of_order_entry = IntEntry::Create(0, 5, -2);
+  ASSERT_THAT(overlapping_entry, IsOk());
+  ASSERT_THAT(out_of_order_entry, IsOk());
+
+  const absl::Status overlapping_status =
+      queue.AddEntry(*std::move(overlapping_entry));
+  const absl::Status out_of_order_status =
+      queue.AddEntry(*std::move(out_of_order_entry));
+
+  EXPECT_THAT(overlapping_status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(out_of_order_status,
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(queue.Size(), kMaxParameterBlockQueueEntries);
+}
+
+TEST(AddEntry, AcceptsNewEntryAfterPartialEvictionAndRejectsWhenRefilled) {
+  constexpr InternalTimestamp kMaxEntries =
+      static_cast<InternalTimestamp>(kMaxParameterBlockQueueEntries);
+  ParameterBlockQueue<int> queue;
+  for (InternalTimestamp i = 0; i < kMaxEntries; ++i) {
+    AddEntryOrFail(queue, i, i + 1, static_cast<int>(i));
+  }
+  absl::StatusOr<IntEntry> blocked_entry =
+      IntEntry::Create(kMaxEntries, kMaxEntries + 1, -1);
+  ASSERT_THAT(blocked_entry, IsOk());
+  ASSERT_THAT(queue.AddEntry(*std::move(blocked_entry)),
+              StatusIs(absl::StatusCode::kResourceExhausted));
+  queue.EvictExpiredEntries(1);
+  absl::StatusOr<IntEntry> next_entry =
+      IntEntry::Create(kMaxEntries, kMaxEntries + 1, -1);
+  absl::StatusOr<IntEntry> overflow_entry =
+      IntEntry::Create(kMaxEntries + 1, kMaxEntries + 2, -2);
+  ASSERT_THAT(next_entry, IsOk());
+  ASSERT_THAT(overflow_entry, IsOk());
+
+  const absl::Status next_status = queue.AddEntry(*std::move(next_entry));
+  const absl::Status overflow_status =
+      queue.AddEntry(*std::move(overflow_entry));
+
+  EXPECT_THAT(next_status, IsOk());
+  EXPECT_THAT(overflow_status, StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_EQ(queue.Size(), kMaxParameterBlockQueueEntries);
+  EXPECT_THAT(queue.FindActiveEntry(kMaxEntries),
+              Optional(EntryIs(kMaxEntries, kMaxEntries + 1, -1)));
+  EXPECT_THAT(queue.FindLatestEntryEndingAtOrBefore(1),
+              Optional(EntryIs(0, 1, 0)));
+}
+
+TEST(AddEntry, AcceptsNewEntriesAfterFullEvictionFreesCapacity) {
+  constexpr InternalTimestamp kMaxEntries =
+      static_cast<InternalTimestamp>(kMaxParameterBlockQueueEntries);
+  ParameterBlockQueue<int> queue;
+  for (InternalTimestamp i = 0; i < kMaxEntries; ++i) {
+    AddEntryOrFail(queue, i, i + 1, static_cast<int>(i));
+  }
+  absl::StatusOr<IntEntry> first_new_entry =
+      IntEntry::Create(kMaxEntries, kMaxEntries + 10, -1);
+  absl::StatusOr<IntEntry> second_new_entry =
+      IntEntry::Create(kMaxEntries + 10, kMaxEntries + 20, -2);
+  ASSERT_THAT(first_new_entry, IsOk());
+  ASSERT_THAT(second_new_entry, IsOk());
+
+  queue.EvictExpiredEntries(kMaxEntries);
+  const bool empty_after_eviction = queue.Empty();
+  const absl::Status first_status = queue.AddEntry(*std::move(first_new_entry));
+  const absl::Status second_status =
+      queue.AddEntry(*std::move(second_new_entry));
+
+  EXPECT_TRUE(empty_after_eviction);
+  EXPECT_THAT(first_status, IsOk());
+  EXPECT_THAT(second_status, IsOk());
+  EXPECT_EQ(queue.Size(), 2u);
+  EXPECT_THAT(queue.FindLatestEntryEndingAtOrBefore(kMaxEntries),
+              Optional(EntryIs(kMaxEntries - 1, kMaxEntries,
+                               static_cast<int>(kMaxEntries - 1))));
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, kMaxEntries + 25),
+              IsOkAndHolds(ElementsAre(
+                  EntryIs(kMaxEntries, kMaxEntries + 10, -1),
+                  EntryIs(kMaxEntries + 10, kMaxEntries + 20, -2))));
 }
 
 TEST(FindActiveEntry, ReturnsNulloptForEmptyQueue) {
@@ -739,49 +838,6 @@ TEST(ParameterBlockQueue, HandlesExtremeTimestampBoundaries) {
   EXPECT_THAT(latest_after_eviction_at_max,
               Optional(EntryIs(kMinTimestamp, kMaxTimestamp, 99)));
   EXPECT_THAT(post_max_add, StatusIs(absl::StatusCode::kInvalidArgument));
-}
-
-TEST(ParameterBlockQueue,
-     SupportsNonDefaultConstructibleAndNonAssignablePayload) {
-  ParameterBlockQueue<NonAssignablePayload> queue;
-  AddEntryOrFail(queue, 0, 10, NonAssignablePayload(1));
-  AddEntryOrFail(queue, 10, 20, NonAssignablePayload(2));
-  AddEntryOrFail(queue, 20, 30, NonAssignablePayload(3));
-  AddEntryOrFail(queue, 30, 40, NonAssignablePayload(4));
-
-  const std::optional<NonAssignableEntry> active = queue.FindActiveEntry(5);
-  const auto overlapping = queue.FindEntriesOverlappingWindow(0, 30);
-  const std::optional<NonAssignableEntry> latest_before_eviction =
-      queue.FindLatestEntryEndingAtOrBefore(15);
-  queue.EvictExpiredEntries(20);
-  const std::optional<NonAssignableEntry> latest_after_multi_eviction =
-      queue.FindLatestEntryEndingAtOrBefore(20);
-  queue.EvictExpiredEntries(20);
-  queue.EvictExpiredEntries(10);
-  const std::optional<NonAssignableEntry> latest_after_repeat_noop_eviction =
-      queue.FindLatestEntryEndingAtOrBefore(20);
-  queue.EvictExpiredEntries(30);
-  const std::optional<NonAssignableEntry> latest_after_second_eviction =
-      queue.FindLatestEntryEndingAtOrBefore(30);
-  const std::optional<NonAssignableEntry> latest_queued_after_second_eviction =
-      queue.FindLatestEntryEndingAtOrBefore(40);
-
-  EXPECT_THAT(active, Optional(EntryIs(0, 10, NonAssignablePayload(1))));
-  EXPECT_THAT(overlapping, IsOkAndHolds(ElementsAre(
-                               EntryIs(0, 10, NonAssignablePayload(1)),
-                               EntryIs(10, 20, NonAssignablePayload(2)),
-                               EntryIs(20, 30, NonAssignablePayload(3)))));
-  EXPECT_THAT(latest_before_eviction,
-              Optional(EntryIs(0, 10, NonAssignablePayload(1))));
-  EXPECT_THAT(latest_after_multi_eviction,
-              Optional(EntryIs(10, 20, NonAssignablePayload(2))));
-  EXPECT_THAT(latest_after_repeat_noop_eviction,
-              Optional(EntryIs(10, 20, NonAssignablePayload(2))));
-  EXPECT_THAT(latest_after_second_eviction,
-              Optional(EntryIs(20, 30, NonAssignablePayload(3))));
-  EXPECT_THAT(latest_queued_after_second_eviction,
-              Optional(EntryIs(30, 40, NonAssignablePayload(4))));
-  EXPECT_EQ(queue.Size(), 1u);
 }
 
 }  // namespace

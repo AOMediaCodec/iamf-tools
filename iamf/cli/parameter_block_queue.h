@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <deque>
 #include <iterator>
 #include <optional>
 #include <utility>
@@ -28,12 +27,23 @@
 
 namespace iamf_tools {
 
+// TODO(b/592770071): Investigate whether it is worth restricting this limit
+// further (and reconsidering front `erase()` if kept large).
+/*!\brief Maximum number of queued entries to bound memory usage.
+ *
+ * Matches the parser's `SubblockSchedule::kMaxNumSubblocks` limit (192000) so
+ * any single parsed parameter block can be enqueued while still preventing
+ * unbounded memory growth on untrusted bitstreams.
+ */
+inline constexpr size_t kMaxParameterBlockQueueEntries = 192000;
+
 /*!\brief Chronological queue of timestamped parameter entries.
  *
  * Stores non-overlapping entries covering half-open `[start_timestamp,
- * end_timestamp)` intervals in increasing timestamp order. Parameter-specific
- * policy (such as curve interpolation, default values, and fallback rules)
- * belongs in the owning tracker rather than in this queue.
+ * end_timestamp)` intervals in increasing timestamp order, bounded to at most
+ * `kMaxParameterBlockQueueEntries` queued entries at a time.
+ * Parameter-specific policy (such as curve interpolation, default values, and
+ * fallback rules) belongs in the owning tracker rather than in this queue.
  *
  * \tparam T Value-typed payload stored for each timestamp interval.
  */
@@ -93,11 +103,14 @@ class ParameterBlockQueue {
   /*!\brief Appends validated timestamped entry to the queue.
    *
    * Entries must not overlap or precede previously added entries
-   * (`entry.start_timestamp() >= last_entry.end_timestamp()`).
+   * (`entry.start_timestamp() >= last_entry.end_timestamp()`), and the queue
+   * must have fewer than `kMaxParameterBlockQueueEntries` queued entries.
    *
    * \param entry Validated timestamped entry to append.
-   * \return `absl::OkStatus()` on success, or `absl::InvalidArgumentError` if
-   *         the entry overlaps or precedes a previously added entry.
+   * \return `absl::OkStatus()` on success, `absl::InvalidArgumentError` if the
+   *         entry overlaps or precedes a previously added entry, or
+   *         `absl::ResourceExhaustedError` if the queue is already at
+   *         `kMaxParameterBlockQueueEntries` capacity.
    */
   absl::Status AddEntry(Entry entry) {
     std::optional<InternalTimestamp> last_end_timestamp;
@@ -112,6 +125,12 @@ class ParameterBlockQueue {
           absl::StrCat("Entry start_timestamp (", entry.start_timestamp(),
                        ") overlaps or precedes previous end_timestamp (",
                        *last_end_timestamp, ")."));
+    }
+
+    if (entries_.size() >= kMaxParameterBlockQueueEntries) {
+      return absl::ResourceExhaustedError(
+          absl::StrCat("ParameterBlockQueue capacity (",
+                       kMaxParameterBlockQueueEntries, ") exceeded."));
     }
 
     entries_.push_back(std::move(entry));
@@ -129,15 +148,15 @@ class ParameterBlockQueue {
    *        `end_timestamp() <= cutoff_timestamp` are evicted.
    */
   void EvictExpiredEntries(InternalTimestamp cutoff_timestamp) {
-    while (entries_.size() > 1 &&
-           entries_[1].end_timestamp() <= cutoff_timestamp) {
-      entries_.pop_front();
+    const ConstIterator first_unexpired =
+        FindFirstEntryEndingAfter(cutoff_timestamp);
+    if (first_unexpired == entries_.cbegin()) {
+      return;
     }
-    if (!entries_.empty() &&
-        entries_.front().end_timestamp() <= cutoff_timestamp) {
-      last_evicted_entry_.emplace(std::move(entries_.front()));
-      entries_.pop_front();
-    }
+    const size_t evicted_count =
+        static_cast<size_t>(std::distance(entries_.cbegin(), first_unexpired));
+    last_evicted_entry_.emplace(std::move(entries_[evicted_count - 1]));
+    entries_.erase(entries_.cbegin(), first_unexpired);
   }
 
   /*!\brief Finds active entry covering `target_timestamp`.
@@ -222,7 +241,7 @@ class ParameterBlockQueue {
   size_t Size() const { return entries_.size(); }
 
  private:
-  using ConstIterator = typename std::deque<Entry>::const_iterator;
+  using ConstIterator = typename std::vector<Entry>::const_iterator;
 
   ConstIterator FindFirstEntryEndingAfter(InternalTimestamp timestamp) const {
     return std::upper_bound(
@@ -232,7 +251,7 @@ class ParameterBlockQueue {
         });
   }
 
-  std::deque<Entry> entries_;
+  std::vector<Entry> entries_;
   // Retains the chronologically latest evicted entry so monotonicity checks and
   // `FindLatestEntryEndingAtOrBefore()` lookups work seamlessly after eviction.
   std::optional<Entry> last_evicted_entry_;
