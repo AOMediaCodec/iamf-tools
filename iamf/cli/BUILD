@@ -570,6 +570,21 @@ cc_library(
 )
 
 cc_library(
+    name = "mix_gain_state_tracker",
+    hdrs = ["mix_gain_state_tracker.h"],
+    deps = [
+        ":parameter_block_queue",
+        ":parameter_block_with_data",
+        "//iamf/common:q_format_or_floating_point",
+        "//iamf/obu:parameter_data",
+        "//iamf/obu:types",
+        "//iamf/obu/param_definitions:mix_gain_param_definition",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "obu_processor",
     srcs = ["obu_processor.cc"],
     hdrs = ["obu_processor.h"],
