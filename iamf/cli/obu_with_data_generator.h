@@ -66,8 +66,8 @@ class ObuWithDataGenerator {
 
   /*!\brief Creates a `ParameterBlockWithData` instance.
    *
-   * \param input_start_timestamp Expected start timestamp of this parameter
-   *        block to check that there is no gap in the parameter substream.
+   * \param input_start_timestamp Start timestamp of this parameter block to
+   *        check that parameter blocks do not overlap or move backwards.
    * \param global_timing_module Module to keep track of frame-by-frame
    *        timestamps.
    * \param parameter_block_obu Unique pointer to a parameter block OBU.

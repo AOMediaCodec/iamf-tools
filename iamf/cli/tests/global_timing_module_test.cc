@@ -12,9 +12,12 @@
 #include "iamf/cli/global_timing_module.h"
 
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <optional>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/types/span.h"
 #include "gmock/gmock.h"
@@ -31,6 +34,7 @@ namespace iamf_tools {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 using ::testing::IsNull;
 using ::testing::Not;
 using ::testing::NotNull;
@@ -38,7 +42,6 @@ using CodecConfigsById = DescriptorObus::CodecConfigsById;
 using AudioElementsById = DescriptorObus::AudioElementsById;
 
 constexpr DecodedUleb128 kSampleRate = 48000;
-constexpr uint32_t kDuration = 960;
 constexpr DecodedUleb128 kFirstAudioFrameId = 1000;
 constexpr DecodedUleb128 kFirstParameterId = 0;
 
@@ -185,6 +188,7 @@ TEST(GetNextAudioFrameTimestamp, FailsForUnknownSubstreamId) {
       kEmptyAudioElements, kEmptyParamDefinitionVariants);
   ASSERT_THAT(global_timing_module, NotNull());
 
+  constexpr uint32_t kDuration = 960;
   InternalTimestamp start_timestamp;
   InternalTimestamp end_timestamp;
   EXPECT_THAT(
@@ -198,7 +202,7 @@ TEST(GetNextAudioFrameTimestamp, FailsForUnknownSubstreamId) {
   EXPECT_EQ(end_timestamp, kDuration);
 }
 
-TEST(GetNextParameterBlockTimestamps, AdvancesTimestamps) {
+std::unique_ptr<GlobalTimingModule> CreateTimingModuleWithSingleParameter() {
   const AudioElementsById kEmptyAudioElements;
   absl::flat_hash_map<DecodedUleb128, MixGainParamDefinition> param_definitions;
   // The timing model does not care about the specific type of parameter. Use a
@@ -206,8 +210,13 @@ TEST(GetNextParameterBlockTimestamps, AdvancesTimestamps) {
   AddParamDefinitionWithMode0AndOneSubblock(kFirstParameterId,
                                             /*parameter_rate=*/kSampleRate, 64,
                                             param_definitions);
-  auto global_timing_module = GlobalTimingModule::Create(
+  return GlobalTimingModule::Create(
       kEmptyAudioElements, GetParamDefinitionVariantMap(param_definitions));
+}
+
+TEST(GetNextParameterBlockTimestamps, AdvancesTimestamps) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
   ASSERT_THAT(global_timing_module, NotNull());
 
   constexpr uint32_t kDuration = 64;
@@ -218,7 +227,7 @@ TEST(GetNextParameterBlockTimestamps, AdvancesTimestamps) {
           kFirstParameterId, 0, kDuration, start_timestamp, end_timestamp),
       IsOk());
   EXPECT_EQ(start_timestamp, 0);
-  EXPECT_EQ(end_timestamp, kDuration);
+  EXPECT_EQ(end_timestamp, 64);
 
   EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
                   kFirstParameterId, end_timestamp, kDuration, start_timestamp,
@@ -228,52 +237,322 @@ TEST(GetNextParameterBlockTimestamps, AdvancesTimestamps) {
   EXPECT_EQ(end_timestamp, 128);
 }
 
-TEST(GetNextParameterBlockTimestamps, FailsWhenInputTimestampDoesNotAgree) {
-  const AudioElementsById kEmptyAudioElements;
-  absl::flat_hash_map<DecodedUleb128, MixGainParamDefinition> param_definitions;
-  // The timing model does not care about the specific type of parameter. Use a
-  // generic one.
-  AddParamDefinitionWithMode0AndOneSubblock(kFirstParameterId,
-                                            /*parameter_rate=*/kSampleRate, 64,
-                                            param_definitions);
-  auto global_timing_module = GlobalTimingModule::Create(
-      kEmptyAudioElements, GetParamDefinitionVariantMap(param_definitions));
+TEST(GetNextParameterBlockTimestamps, AcceptsLeadingGap) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
   ASSERT_THAT(global_timing_module, NotNull());
 
+  constexpr InternalTimestamp kLeadingGapStart = 128;
   constexpr uint32_t kDuration = 64;
-  constexpr InternalTimestamp kMismatchedInputStartTimestamp = 1;
   InternalTimestamp start_timestamp;
   InternalTimestamp end_timestamp;
   EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
-                  kFirstParameterId, kMismatchedInputStartTimestamp, kDuration,
+                  kFirstParameterId, kLeadingGapStart, kDuration,
                   start_timestamp, end_timestamp),
-              Not(IsOk()));
-  // Despite, the error, the timestamps are set to the duration, which
-  // facilitates generating negative test vectors.
+              IsOk());
+  EXPECT_EQ(start_timestamp, 128);
+  EXPECT_EQ(end_timestamp, 192);
+
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 192, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+  EXPECT_EQ(start_timestamp, 192);
+  EXPECT_EQ(end_timestamp, 256);
+}
+
+TEST(GetNextParameterBlockTimestamps, AcceptsInteriorGapBetweenBlocks) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+  constexpr uint32_t kDuration = 64;
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  ASSERT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 0, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 192, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+
+  EXPECT_EQ(start_timestamp, 192);
+  EXPECT_EQ(end_timestamp, 256);
+}
+
+TEST(GetNextParameterBlockTimestamps,
+     RejectsNegativeInputTimestampWithoutMutatingState) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+
+  constexpr uint32_t kDuration = 64;
+  constexpr InternalTimestamp kNegativeStartTimestamp = -10;
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, kNegativeStartTimestamp, kDuration,
+                  start_timestamp, end_timestamp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  // Despite the error, timestamps are populated to facilitate generating
+  // negative test vectors.
+  EXPECT_EQ(start_timestamp, -10);
+  EXPECT_EQ(end_timestamp, 54);
+
+  // Extreme minimum signed timestamp with maximum uint32 duration must also be
+  // rejected without signed overflow/underflow.
+  constexpr InternalTimestamp kMinTimestamp =
+      std::numeric_limits<InternalTimestamp>::min();
+  constexpr uint32_t kMaxDuration = std::numeric_limits<uint32_t>::max();
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, kMinTimestamp, kMaxDuration,
+                  start_timestamp, end_timestamp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(start_timestamp, kMinTimestamp);
+  EXPECT_EQ(end_timestamp,
+            kMinTimestamp + static_cast<InternalTimestamp>(kMaxDuration));
+
+  // Tracked state was not mutated, so timestamp 0 is still accepted.
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 0, kDuration, start_timestamp, end_timestamp),
+      IsOk());
   EXPECT_EQ(start_timestamp, 0);
-  EXPECT_EQ(end_timestamp, kDuration);
+  EXPECT_EQ(end_timestamp, 64);
+}
+
+TEST(GetNextParameterBlockTimestamps, RejectsZeroDurationWithoutMutatingState) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, 128, /*duration=*/0, start_timestamp,
+                  end_timestamp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(start_timestamp, 128);
+  EXPECT_EQ(end_timestamp, 128);
+
+  // Tracked state was not mutated forward to 128, so timestamp 0 still works.
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, 0, 64, start_timestamp, end_timestamp),
+              IsOk());
+  EXPECT_EQ(start_timestamp, 0);
+  EXPECT_EQ(end_timestamp, 64);
+}
+
+TEST(GetNextParameterBlockTimestamps,
+     RejectsOverlappingTimestampWithoutMutatingState) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+  constexpr uint32_t kDuration = 64;
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  ASSERT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 0, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+
+  constexpr InternalTimestamp kOverlappingStartTimestamp = 32;
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, kOverlappingStartTimestamp, kDuration,
+                  start_timestamp, end_timestamp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  // Despite the error, timestamps are populated to facilitate generating
+  // negative test vectors.
+  EXPECT_EQ(start_timestamp, 32);
+  EXPECT_EQ(end_timestamp, 96);
+
+  // Tracked state was not mutated, so the expected timestamp still works.
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 64, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+  EXPECT_EQ(start_timestamp, 64);
+  EXPECT_EQ(end_timestamp, 128);
+}
+
+TEST(GetNextParameterBlockTimestamps,
+     RejectsOverlappingTimestampAfterMultiFrameBlockWithoutMutatingState) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+  constexpr uint32_t kMultiFrameDuration = 192;
+  constexpr uint32_t kSingleFrameDuration = 64;
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  ASSERT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, 0, kMultiFrameDuration, start_timestamp,
+                  end_timestamp),
+              IsOk());
+
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, 64, kSingleFrameDuration, start_timestamp,
+                  end_timestamp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  EXPECT_EQ(start_timestamp, 64);
+  EXPECT_EQ(end_timestamp, 128);
+
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, 192, kSingleFrameDuration, start_timestamp,
+                  end_timestamp),
+              IsOk());
+  EXPECT_EQ(start_timestamp, 192);
+  EXPECT_EQ(end_timestamp, 256);
+}
+
+TEST(GetNextParameterBlockTimestamps,
+     RejectsBackwardsTimestampIntoLeadingGapWithoutMutatingState) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+  constexpr uint32_t kDuration = 64;
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  ASSERT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 128, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 64, kDuration, start_timestamp, end_timestamp),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+
+  EXPECT_EQ(start_timestamp, 64);
+  EXPECT_EQ(end_timestamp, 128);
+
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 192, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+  EXPECT_EQ(start_timestamp, 192);
+  EXPECT_EQ(end_timestamp, 256);
+}
+
+TEST(GetNextParameterBlockTimestamps,
+     RejectsTimestampOverflowWithoutMutatingState) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+  constexpr uint32_t kDuration = 64;
+  constexpr InternalTimestamp kMaxTimestamp =
+      std::numeric_limits<InternalTimestamp>::max();
+  constexpr uint32_t kMaxDuration = std::numeric_limits<uint32_t>::max();
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  ASSERT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 0, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+
+  // Exact +1 overflow boundary for small duration.
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, kMaxTimestamp - kDuration + 1, kDuration,
+                  start_timestamp, end_timestamp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  // Exact +1 overflow boundary for maximum uint32 duration.
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId,
+          kMaxTimestamp - static_cast<InternalTimestamp>(kMaxDuration) + 1,
+          kMaxDuration, start_timestamp, end_timestamp),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+
+  EXPECT_THAT(
+      global_timing_module->GetNextParameterBlockTimestamps(
+          kFirstParameterId, 64, kDuration, start_timestamp, end_timestamp),
+      IsOk());
+  EXPECT_EQ(start_timestamp, 64);
+  EXPECT_EQ(end_timestamp, 128);
+}
+
+TEST(GetNextParameterBlockTimestamps,
+     AcceptsEndTimestampAtMaxAndRejectsSubsequentOverflow) {
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
+  ASSERT_THAT(global_timing_module, NotNull());
+  constexpr uint32_t kMaxDuration = std::numeric_limits<uint32_t>::max();
+  constexpr InternalTimestamp kMaxTimestamp =
+      std::numeric_limits<InternalTimestamp>::max();
+  constexpr InternalTimestamp kMaxValidStart =
+      kMaxTimestamp - static_cast<InternalTimestamp>(kMaxDuration);
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, kMaxValidStart, kMaxDuration,
+                  start_timestamp, end_timestamp),
+              IsOk());
+
+  EXPECT_EQ(start_timestamp, kMaxValidStart);
+  EXPECT_EQ(end_timestamp, kMaxTimestamp);
+
+  // Overlapping and overflowing timestamp must also be rejected without
+  // signed integer overflow.
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, kMaxTimestamp - 10, 64, start_timestamp,
+                  end_timestamp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(GetNextParameterBlockTimestamps,
+     AdvancesMultipleParametersIndependentlyWithGaps) {
+  constexpr DecodedUleb128 kSecondParameterId = kFirstParameterId + 1;
+  const AudioElementsById kEmptyAudioElements;
+  absl::flat_hash_map<DecodedUleb128, MixGainParamDefinition> param_definitions;
+  AddParamDefinitionWithMode0AndOneSubblock(kFirstParameterId,
+                                            /*parameter_rate=*/kSampleRate, 64,
+                                            param_definitions);
+  AddParamDefinitionWithMode0AndOneSubblock(kSecondParameterId,
+                                            /*parameter_rate=*/kSampleRate, 64,
+                                            param_definitions);
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      GlobalTimingModule::Create(
+          kEmptyAudioElements, GetParamDefinitionVariantMap(param_definitions));
+  ASSERT_THAT(global_timing_module, NotNull());
+
+  InternalTimestamp start_timestamp;
+  InternalTimestamp end_timestamp;
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kFirstParameterId, 128, 64, start_timestamp, end_timestamp),
+              IsOk());
+  EXPECT_EQ(start_timestamp, 128);
+  EXPECT_EQ(end_timestamp, 192);
+
+  EXPECT_THAT(global_timing_module->GetNextParameterBlockTimestamps(
+                  kSecondParameterId, 0, 64, start_timestamp, end_timestamp),
+              IsOk());
+  EXPECT_EQ(start_timestamp, 0);
+  EXPECT_EQ(end_timestamp, 64);
 }
 
 TEST(GetNextParameterBlockTimestamps, FailsForUnknownParameterId) {
   constexpr DecodedUleb128 kStrayParameterBlockId = kFirstParameterId + 1;
-  const AudioElementsById kEmptyAudioElements;
-  absl::flat_hash_map<DecodedUleb128, MixGainParamDefinition> param_definitions;
-  // The timing model does not care about the specific type of parameter. Use a
-  // generic one.
-  AddParamDefinitionWithMode0AndOneSubblock(kFirstParameterId,
-                                            /*parameter_rate=*/kSampleRate, 64,
-                                            param_definitions);
-  auto global_timing_module = GlobalTimingModule::Create(
-      kEmptyAudioElements, GetParamDefinitionVariantMap(param_definitions));
+  std::unique_ptr<GlobalTimingModule> global_timing_module =
+      CreateTimingModuleWithSingleParameter();
   ASSERT_THAT(global_timing_module, NotNull());
 
   InternalTimestamp start_timestamp;
   InternalTimestamp end_timestamp;
-
   EXPECT_THAT(
       global_timing_module->GetNextParameterBlockTimestamps(
           kStrayParameterBlockId, 0, 64, start_timestamp, end_timestamp),
-      Not(IsOk()));
+      StatusIs(absl::StatusCode::kInvalidArgument));
+
+  // Despite the error, timestamps are populated to facilitate generating
+  // negative test vectors.
+  EXPECT_EQ(start_timestamp, 0);
+  EXPECT_EQ(end_timestamp, 64);
 }
 
 TEST(GetGlobalAudioFrameTimestamp, ReturnsErrorWhenNoAudioFrames) {

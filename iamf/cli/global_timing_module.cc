@@ -12,18 +12,17 @@
 #include "iamf/cli/global_timing_module.h"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
 
 #include "absl/container/flat_hash_map.h"
-#include "absl/container/flat_hash_set.h"
 #include "absl/log/absl_log.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
-#include "iamf/cli/cli_util.h"
 #include "iamf/cli/descriptor_obus.h"
 #include "iamf/common/utils/macros.h"
 #include "iamf/common/utils/validation_utils.h"
@@ -117,16 +116,52 @@ absl::Status GlobalTimingModule::GetNextAudioFrameTimestamps(
 }
 
 absl::Status GlobalTimingModule::GetNextParameterBlockTimestamps(
-    const uint32_t parameter_id, const InternalTimestamp input_start_timestamp,
-    const uint32_t duration, InternalTimestamp& start_timestamp,
-    InternalTimestamp& end_timestamp) {
-  RETURN_IF_NOT_OK(GetTimestampsForId(parameter_id, duration,
-                                      parameter_block_timing_data_,
-                                      start_timestamp, end_timestamp));
-  return CompareTimestamps(
-      input_start_timestamp, start_timestamp,
-      absl::StrCat("In GetNextParameterBlockTimestamps() for param ID= ",
-                   parameter_id, ": "));
+    const DecodedUleb128 parameter_id,
+    const InternalTimestamp input_start_timestamp, const uint32_t duration,
+    InternalTimestamp& start_timestamp, InternalTimestamp& end_timestamp) {
+  auto timing_data_iter = parameter_block_timing_data_.find(parameter_id);
+  if (timing_data_iter == parameter_block_timing_data_.end()) {
+    // Populate `start_timestamp` with 0 and `end_timestamp` with `duration`
+    // even when returning an error so negative test vectors can still be
+    // generated when `IGNORE_ERRORS_USE_ONLY_FOR_IAMF_TEST_SUITE` is defined.
+    // TODO(b/278865608): Find better solutions to generate negative test
+    //                    vectors.
+    start_timestamp = 0;
+    end_timestamp = duration;
+    return absl::InvalidArgumentError(
+        absl::StrCat("Timestamps for ID: ", parameter_id, " not found"));
+  }
+
+  const InternalTimestamp signed_duration =
+      static_cast<InternalTimestamp>(duration);
+  if (input_start_timestamp >
+      std::numeric_limits<InternalTimestamp>::max() - signed_duration) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "In GetNextParameterBlockTimestamps() for param ID= ", parameter_id,
+        ": input_start_timestamp (", input_start_timestamp, ") + duration (",
+        duration, ") overflows InternalTimestamp"));
+  }
+
+  TimingData& timing_data = timing_data_iter->second;
+  // Populate timestamps before checking duration or overlap so negative test
+  // vectors can still be generated when
+  // `IGNORE_ERRORS_USE_ONLY_FOR_IAMF_TEST_SUITE` is defined.
+  start_timestamp = input_start_timestamp;
+  end_timestamp = input_start_timestamp + signed_duration;
+  if (duration == 0) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "In GetNextParameterBlockTimestamps() for param ID= ", parameter_id,
+        ": duration must be positive"));
+  }
+  if (input_start_timestamp < timing_data.timestamp) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "In GetNextParameterBlockTimestamps() for param ID= ", parameter_id,
+        ": input_start_timestamp (", input_start_timestamp,
+        ") is less than tracked timestamp (", timing_data.timestamp, ")"));
+  }
+
+  timing_data.timestamp = end_timestamp;
+  return absl::OkStatus();
 }
 
 absl::Status GlobalTimingModule::GetGlobalAudioFrameTimestamp(

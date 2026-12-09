@@ -54,15 +54,26 @@ class GlobalTimingModule {
                                            InternalTimestamp& start_timestamp,
                                            InternalTimestamp& end_timestamp);
 
-  /*!\brief Gets the start and end timestamps of the next Parameter Block.
+  /*!\brief Gets start and end timestamps of the next Parameter Block.
+   *
+   * Supports gaps between parameter blocks (including leading gaps starting
+   * after timestamp 0) by accepting any `input_start_timestamp` greater than
+   * or equal to the tracked timestamp for `parameter_id`. Rejects zero
+   * duration, overlapping or backwards timestamps, and timestamp overflow
+   * without mutating internal state.
    *
    * \param parameter_id ID of the Parameter Block.
-   * \param input_start_timestamp Start timestamp specified by the user. Will be
-   *        used to check if there are gaps.
-   * \param duration Duration of this Parameter Block measured in ticks.
+   * \param input_start_timestamp Start timestamp of this Parameter Block. Must
+   *        be greater than or equal to the tracked timestamp for
+   *        `parameter_id` (initially 0).
+   * \param duration Duration of this Parameter Block measured in ticks. Must
+   *        be positive.
    * \param start_timestamp Output start timestamp.
    * \param end_timestamp Output end timestamp.
-   * \return `absl::OkStatus()` on success. A specific status on failure.
+   * \return `absl::OkStatus()` on success. `absl::InvalidArgumentError` if
+   *         `parameter_id` is unknown, `duration` is 0,
+   *         `input_start_timestamp + duration` overflows `InternalTimestamp`,
+   *         or `input_start_timestamp` is less than the tracked timestamp.
    */
   absl::Status GetNextParameterBlockTimestamps(
       DecodedUleb128 parameter_id, InternalTimestamp input_start_timestamp,

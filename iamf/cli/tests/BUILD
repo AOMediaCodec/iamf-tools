@@ -425,6 +425,7 @@ cc_test(
         "//iamf/obu/param_definitions:mix_gain_param_definition",
         "//iamf/obu/param_definitions:param_definition_variant",
         "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/types:span",
         "@googletest//:gtest_main",

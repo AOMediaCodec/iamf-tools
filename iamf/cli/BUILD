@@ -385,7 +385,6 @@ cc_library(
     srcs = ["global_timing_module.cc"],
     hdrs = ["global_timing_module.h"],
     deps = [
-        ":cli_util",
         ":descriptor_obus",
         "//iamf/common/utils:macros",
         "//iamf/common/utils:validation_utils",
@@ -394,7 +393,6 @@ cc_library(
         "//iamf/obu:types",
         "//iamf/obu/param_definitions:param_definition_variant",
         "@abseil-cpp//absl/container:flat_hash_map",
-        "@abseil-cpp//absl/container:flat_hash_set",
         "@abseil-cpp//absl/log:absl_log",
         "@abseil-cpp//absl/memory",
         "@abseil-cpp//absl/status",
