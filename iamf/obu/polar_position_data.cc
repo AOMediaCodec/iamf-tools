@@ -38,9 +38,15 @@ int16_t Clip3(int16_t value, int16_t min_val, int16_t max_val) {
 }
 
 absl::Status ValidateAnimationType(AnimationType animation_type) {
-  // TODO(b/571087734): Update to also allow `AnimationType::kInterLinear` once
-  // dynamic objects are supported.
-  return ValidateEqual(animation_type, AnimationType::kStep, "animation_type");
+  switch (animation_type) {
+    case AnimationType::kStep:
+    case AnimationType::kInterLinear:
+      return absl::OkStatus();
+    default:
+      return absl::InvalidArgumentError(
+          absl::StrCat("Unsupported animation_type for polar position data: ",
+                       static_cast<DecodedUleb128>(animation_type)));
+  }
 }
 
 absl::Status ValidatePosition(AnimationType animation_type,

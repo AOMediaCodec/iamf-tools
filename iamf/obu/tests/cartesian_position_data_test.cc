@@ -61,8 +61,77 @@ TEST(CreateFromBuffer, ReadsSinglePointStepAnimation8Bit) {
   EXPECT_EQ(*data->first_position().z.start_point_value(), 127);
 }
 
-// TODO(b/571087734): Remove once dynamic objects are supported.
-TEST(CreateFromBuffer, ReturnsErrorForSinglePointNonStepAnimation8Bit) {
+TEST(CreateFromBuffer, ReadsSinglePointInterLinearAnimation8Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (3 = kInterLinear)
+      0x03,
+      // `x` end_value (2)
+      0x02,
+      // `y` end_value (-3)
+      0xfd,
+      // `z` end_value (0)
+      0x00,
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k8Bit, /*is_dual=*/false);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_FALSE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k8Bit);
+  EXPECT_FALSE(data->first_position().x.start_point_value().has_value());
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
+  EXPECT_FALSE(data->first_position().y.start_point_value().has_value());
+  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
+  EXPECT_FALSE(data->first_position().z.start_point_value().has_value());
+  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
+}
+
+TEST(CreateFromBuffer, ReadsSinglePointInterBezierAnimation8Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (4 = kInterBezier)
+      0x04,
+      // `x` end (2), control (3), rel_time (5)
+      0x02,
+      0x03,
+      0x05,
+      // `y` end (-3), control (-4), rel_time (10)
+      0xfd,
+      0xfc,
+      0x0a,
+      // `z` end (0), control (50), rel_time (15)
+      0x00,
+      0x32,
+      0x0f,
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k8Bit, /*is_dual=*/false);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_FALSE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterBezier);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k8Bit);
+  EXPECT_FALSE(data->first_position().x.start_point_value().has_value());
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
+  EXPECT_EQ(*data->first_position().x.control_point_value(), 3);
+  EXPECT_EQ(*data->first_position().x.control_point_relative_time(), 5);
+  EXPECT_FALSE(data->first_position().y.start_point_value().has_value());
+  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
+  EXPECT_EQ(*data->first_position().y.control_point_value(), -4);
+  EXPECT_EQ(*data->first_position().y.control_point_relative_time(), 10);
+  EXPECT_FALSE(data->first_position().z.start_point_value().has_value());
+  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
+  EXPECT_EQ(*data->first_position().z.control_point_value(), 50);
+  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 15);
+}
+
+TEST(CreateFromBuffer, ReturnsErrorForSinglePointLinearAnimation8Bit) {
   std::vector<uint8_t> source = {
       // `animation_type` (1 = kLinear)
       0x01,
@@ -85,55 +154,19 @@ TEST(CreateFromBuffer, ReturnsErrorForSinglePointNonStepAnimation8Bit) {
   EXPECT_THAT(data, Not(IsOk()));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(CreateFromBuffer, DISABLED_ReadsSinglePointLinearAnimation8Bit) {
-  std::vector<uint8_t> source = {
-      // `animation_type` (1 = kLinear)
-      0x01,
-      // `x` start_value, end_value
-      0x01,
-      0x02,
-      // `y` start_value (-2), end_value (-3)
-      0xfe,
-      0xfd,
-      // `z` start_value (127), end_value (0)
-      0x7f,
-      0x00,
-  };
-  auto buffer =
-      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
-
-  auto data = CartesianPositionData::CreateFromBuffer(
-      *buffer, CartesianBitDepth::k8Bit, /*is_dual=*/false);
-
-  ASSERT_THAT(data, IsOk());
-  EXPECT_FALSE(data->is_dual());
-  EXPECT_EQ(data->animation_type(), AnimationType::kLinear);
-  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k8Bit);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
-  EXPECT_EQ(*data->first_position().y.start_point_value(), -2);
-  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
-  EXPECT_EQ(*data->first_position().z.start_point_value(), 127);
-  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
-}
-
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(CreateFromBuffer, DISABLED_ReadsSinglePointBezierAnimation8Bit) {
+TEST(CreateFromBuffer, ReturnsErrorForSinglePointBezierAnimation8Bit) {
   std::vector<uint8_t> source = {
       // `animation_type` (2 = kBezier)
       0x02,
-      // `x` start, end, control, rel_time
+      // `x`, `y`, `z` dummy payload
       0x01,
       0x02,
       0x03,
       0x05,
-      // `y` start (-2), end (-3), control (-4), rel_time
       0xfe,
       0xfd,
       0xfc,
       0x0a,
-      // `z` start (127), end (0), control (50), rel_time
       0x7f,
       0x00,
       0x32,
@@ -145,22 +178,7 @@ TEST(CreateFromBuffer, DISABLED_ReadsSinglePointBezierAnimation8Bit) {
   auto data = CartesianPositionData::CreateFromBuffer(
       *buffer, CartesianBitDepth::k8Bit, /*is_dual=*/false);
 
-  ASSERT_THAT(data, IsOk());
-  EXPECT_FALSE(data->is_dual());
-  EXPECT_EQ(data->animation_type(), AnimationType::kBezier);
-  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k8Bit);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
-  EXPECT_EQ(*data->first_position().x.control_point_value(), 3);
-  EXPECT_EQ(*data->first_position().x.control_point_relative_time(), 5);
-  EXPECT_EQ(*data->first_position().y.start_point_value(), -2);
-  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
-  EXPECT_EQ(*data->first_position().y.control_point_value(), -4);
-  EXPECT_EQ(*data->first_position().y.control_point_relative_time(), 10);
-  EXPECT_EQ(*data->first_position().z.start_point_value(), 127);
-  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
-  EXPECT_EQ(*data->first_position().z.control_point_value(), 50);
-  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 15);
+  EXPECT_THAT(data, Not(IsOk()));
 }
 
 // ============================================================================
@@ -196,8 +214,80 @@ TEST(CreateFromBuffer, ReadsSinglePointStepAnimation16Bit) {
   EXPECT_EQ(*data->first_position().z.start_point_value(), 32767);
 }
 
-// TODO(b/571087734): Remove once dynamic objects are supported.
-TEST(CreateFromBuffer, ReturnsErrorForSinglePointNonStepAnimation16Bit) {
+TEST(CreateFromBuffer, ReadsSinglePointInterLinearAnimation16Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (3 = kInterLinear)
+      0x03,
+      // `x` end_value (2)
+      0x00,
+      0x02,
+      // `y` end_value (-3)
+      0xff,
+      0xfd,
+      // `z` end_value (32767)
+      0x7f,
+      0xff,
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k16Bit, /*is_dual=*/false);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_FALSE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
+  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
+  EXPECT_EQ(*data->first_position().z.end_point_value(), 32767);
+}
+
+TEST(CreateFromBuffer, ReadsSinglePointInterBezierAnimation16Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (4 = kInterBezier)
+      0x04,
+      // `x` end (2), control (3), rel_time (5)
+      0x00,
+      0x02,
+      0x00,
+      0x03,
+      0x05,
+      // `y` end (-3), control (-4), rel_time (10)
+      0xff,
+      0xfd,
+      0xff,
+      0xfc,
+      0x0a,
+      // `z` end (0), control (50), rel_time (15)
+      0x00,
+      0x00,
+      0x00,
+      0x32,
+      0x0f,
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k16Bit, /*is_dual=*/false);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_FALSE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterBezier);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
+  EXPECT_EQ(*data->first_position().x.control_point_value(), 3);
+  EXPECT_EQ(*data->first_position().x.control_point_relative_time(), 5);
+  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
+  EXPECT_EQ(*data->first_position().y.control_point_value(), -4);
+  EXPECT_EQ(*data->first_position().y.control_point_relative_time(), 10);
+  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
+  EXPECT_EQ(*data->first_position().z.control_point_value(), 50);
+  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 15);
+}
+
+TEST(CreateFromBuffer, ReturnsErrorForSinglePointLinearAnimation16Bit) {
   std::vector<uint8_t> source = {
       // `animation_type` (1 = kLinear)
       0x01,
@@ -226,74 +316,10 @@ TEST(CreateFromBuffer, ReturnsErrorForSinglePointNonStepAnimation16Bit) {
   EXPECT_THAT(data, Not(IsOk()));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(CreateFromBuffer, DISABLED_ReadsSinglePointLinearAnimation16Bit) {
-  std::vector<uint8_t> source = {
-      // `animation_type` (1 = kLinear)
-      0x01,
-      // `x` start_value (1), end_value (2)
-      0x00,
-      0x01,
-      0x00,
-      0x02,
-      // `y` start_value (-2), end_value (-3)
-      0xff,
-      0xfe,
-      0xff,
-      0xfd,
-      // `z` start_value (32767), end_value (0)
-      0x7f,
-      0xff,
-      0x00,
-      0x00,
-  };
-  auto buffer =
-      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
-
-  auto data = CartesianPositionData::CreateFromBuffer(
-      *buffer, CartesianBitDepth::k16Bit, /*is_dual=*/false);
-
-  ASSERT_THAT(data, IsOk());
-  EXPECT_FALSE(data->is_dual());
-  EXPECT_EQ(data->animation_type(), AnimationType::kLinear);
-  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
-  EXPECT_EQ(*data->first_position().y.start_point_value(), -2);
-  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
-  EXPECT_EQ(*data->first_position().z.start_point_value(), 32767);
-  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
-}
-
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(CreateFromBuffer, DISABLED_ReadsSinglePointBezierAnimation16Bit) {
+TEST(CreateFromBuffer, ReturnsErrorForSinglePointBezierAnimation16Bit) {
   std::vector<uint8_t> source = {
       // `animation_type` (2 = kBezier)
-      0x02,
-      // `x` start (1), end (2), control (3), rel_time (5)
-      0x00,
-      0x01,
-      0x00,
-      0x02,
-      0x00,
-      0x03,
-      0x05,
-      // `y` start (-2), end (-3), control (-4), rel_time (10)
-      0xff,
-      0xfe,
-      0xff,
-      0xfd,
-      0xff,
-      0xfc,
-      0x0a,
-      // `z` start (32767), end (0), control (50), rel_time (15)
-      0x7f,
-      0xff,
-      0x00,
-      0x00,
-      0x00,
-      0x32,
-      0x0f,
+      0x02, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x05,
   };
   auto buffer =
       MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
@@ -301,22 +327,7 @@ TEST(CreateFromBuffer, DISABLED_ReadsSinglePointBezierAnimation16Bit) {
   auto data = CartesianPositionData::CreateFromBuffer(
       *buffer, CartesianBitDepth::k16Bit, /*is_dual=*/false);
 
-  ASSERT_THAT(data, IsOk());
-  EXPECT_FALSE(data->is_dual());
-  EXPECT_EQ(data->animation_type(), AnimationType::kBezier);
-  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
-  EXPECT_EQ(*data->first_position().x.control_point_value(), 3);
-  EXPECT_EQ(*data->first_position().x.control_point_relative_time(), 5);
-  EXPECT_EQ(*data->first_position().y.start_point_value(), -2);
-  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
-  EXPECT_EQ(*data->first_position().y.control_point_value(), -4);
-  EXPECT_EQ(*data->first_position().y.control_point_relative_time(), 10);
-  EXPECT_EQ(*data->first_position().z.start_point_value(), 32767);
-  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
-  EXPECT_EQ(*data->first_position().z.control_point_value(), 50);
-  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 15);
+  EXPECT_THAT(data, Not(IsOk()));
 }
 
 // ============================================================================
@@ -355,8 +366,83 @@ TEST(CreateFromBuffer, ReadsDualPointStepAnimation8Bit) {
   EXPECT_EQ(*data->second_position()->z.start_point_value(), 6);
 }
 
-// TODO(b/571087734): Remove once dynamic objects are supported.
-TEST(CreateFromBuffer, ReturnsErrorForDualPointNonStepAnimation8Bit) {
+TEST(CreateFromBuffer, ReadsDualPointInterLinearAnimation8Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (3 = kInterLinear)
+      0x03,
+      // `first_x`, `first_y`, `first_z` end
+      0x01,
+      0x02,
+      0x03,
+      // `second_x`, `second_y`, `second_z` end
+      0x04,
+      0x05,
+      0x06,
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k8Bit, /*is_dual=*/true);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_TRUE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 1);
+  EXPECT_EQ(*data->first_position().y.end_point_value(), 2);
+  EXPECT_EQ(*data->first_position().z.end_point_value(), 3);
+  ASSERT_TRUE(data->second_position().has_value());
+  EXPECT_EQ(*data->second_position()->x.end_point_value(), 4);
+  EXPECT_EQ(*data->second_position()->y.end_point_value(), 5);
+  EXPECT_EQ(*data->second_position()->z.end_point_value(), 6);
+}
+
+TEST(CreateFromBuffer, ReadsDualPointInterBezierAnimation8Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (4 = kInterBezier)
+      0x04,
+      // first: x(1, 2, 10), y(3, 4, 20), z(5, 6, 30)
+      0x01,
+      0x02,
+      0x0a,
+      0x03,
+      0x04,
+      0x14,
+      0x05,
+      0x06,
+      0x1e,
+      // second: x(7, 8, 40), y(9, 10, 50), z(11, 12, 60)
+      0x07,
+      0x08,
+      0x28,
+      0x09,
+      0x0a,
+      0x32,
+      0x0b,
+      0x0c,
+      0x3c,
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k8Bit, /*is_dual=*/true);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_TRUE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterBezier);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 1);
+  EXPECT_EQ(*data->first_position().x.control_point_value(), 2);
+  EXPECT_EQ(*data->first_position().x.control_point_relative_time(), 10);
+  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 30);
+  ASSERT_TRUE(data->second_position().has_value());
+  EXPECT_EQ(*data->second_position()->x.end_point_value(), 7);
+  EXPECT_EQ(*data->second_position()->x.control_point_value(), 8);
+  EXPECT_EQ(*data->second_position()->x.control_point_relative_time(), 40);
+  EXPECT_EQ(*data->second_position()->z.control_point_relative_time(), 60);
+}
+
+TEST(CreateFromBuffer, ReturnsErrorForDualPointLinearAnimation8Bit) {
   std::vector<uint8_t> source = {
       // `animation_type` (1 = kLinear)
       0x01,
@@ -388,29 +474,10 @@ TEST(CreateFromBuffer, ReturnsErrorForDualPointNonStepAnimation8Bit) {
   EXPECT_THAT(data, Not(IsOk()));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(CreateFromBuffer, DISABLED_ReadsDualPointLinearAnimation8Bit) {
+TEST(CreateFromBuffer, ReturnsErrorForDualPointBezierAnimation8Bit) {
   std::vector<uint8_t> source = {
-      // `animation_type` (1 = kLinear)
-      0x01,
-      // `first_x` start, end
-      0x01,
-      0x02,
-      // `first_y` start, end
-      0x03,
-      0x04,
-      // `first_z` start, end
-      0x05,
-      0x06,
-      // `second_x` start, end
-      0x07,
-      0x08,
-      // `second_y` start, end
-      0x09,
-      0x0a,
-      // `second_z` start, end
-      0x0b,
-      0x0c,
+      // `animation_type` (2 = kBezier)
+      0x02, 0x01, 0x02, 0x03, 0x04,
   };
   auto buffer =
       MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
@@ -418,22 +485,7 @@ TEST(CreateFromBuffer, DISABLED_ReadsDualPointLinearAnimation8Bit) {
   auto data = CartesianPositionData::CreateFromBuffer(
       *buffer, CartesianBitDepth::k8Bit, /*is_dual=*/true);
 
-  ASSERT_THAT(data, IsOk());
-  EXPECT_TRUE(data->is_dual());
-  EXPECT_EQ(data->animation_type(), AnimationType::kLinear);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
-  EXPECT_EQ(*data->first_position().y.start_point_value(), 3);
-  EXPECT_EQ(*data->first_position().y.end_point_value(), 4);
-  EXPECT_EQ(*data->first_position().z.start_point_value(), 5);
-  EXPECT_EQ(*data->first_position().z.end_point_value(), 6);
-  ASSERT_TRUE(data->second_position().has_value());
-  EXPECT_EQ(*data->second_position()->x.start_point_value(), 7);
-  EXPECT_EQ(*data->second_position()->x.end_point_value(), 8);
-  EXPECT_EQ(*data->second_position()->y.start_point_value(), 9);
-  EXPECT_EQ(*data->second_position()->y.end_point_value(), 10);
-  EXPECT_EQ(*data->second_position()->z.start_point_value(), 11);
-  EXPECT_EQ(*data->second_position()->z.end_point_value(), 12);
+  EXPECT_THAT(data, Not(IsOk()));
 }
 
 TEST(CreateFromBuffer, ReadsDualPointStepAnimation16Bit) {
@@ -474,41 +526,104 @@ TEST(CreateFromBuffer, ReadsDualPointStepAnimation16Bit) {
   EXPECT_EQ(*data->second_position()->z.start_point_value(), 6);
 }
 
-// TODO(b/571087734): Remove once dynamic objects are supported.
-TEST(CreateFromBuffer, ReturnsErrorForDualPointNonStepAnimation16Bit) {
+TEST(CreateFromBuffer, ReadsDualPointInterLinearAnimation16Bit) {
   std::vector<uint8_t> source = {
-      // `animation_type` (1 = kLinear)
-      0x01,
-      // `first_x` start (1), end (2)
+      // `animation_type` (3 = kInterLinear)
+      0x03,
+      // `first_x` (1), `first_y` (2), `first_z` (3)
       0x00,
       0x01,
       0x00,
       0x02,
-      // `first_y` start (3), end (4)
       0x00,
       0x03,
+      // `second_x` (4), `second_y` (5), `second_z` (6)
       0x00,
       0x04,
-      // `first_z` start (5), end (6)
       0x00,
       0x05,
       0x00,
       0x06,
-      // `second_x` start (7), end (8)
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k16Bit, /*is_dual=*/true);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_TRUE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 1);
+  EXPECT_EQ(*data->first_position().y.end_point_value(), 2);
+  EXPECT_EQ(*data->first_position().z.end_point_value(), 3);
+  ASSERT_TRUE(data->second_position().has_value());
+  EXPECT_EQ(*data->second_position()->x.end_point_value(), 4);
+  EXPECT_EQ(*data->second_position()->y.end_point_value(), 5);
+  EXPECT_EQ(*data->second_position()->z.end_point_value(), 6);
+}
+
+TEST(CreateFromBuffer, ReadsDualPointInterBezierAnimation16Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (4 = kInterBezier)
+      0x04,
+      // first: x(1, 2, 10), y(3, 4, 20), z(5, 6, 30)
+      0x00,
+      0x01,
+      0x00,
+      0x02,
+      0x0a,
+      0x00,
+      0x03,
+      0x00,
+      0x04,
+      0x14,
+      0x00,
+      0x05,
+      0x00,
+      0x06,
+      0x1e,
+      // second: x(7, 8, 40), y(9, 10, 50), z(11, 12, 60)
       0x00,
       0x07,
       0x00,
       0x08,
-      // `second_y` start (9), end (10)
+      0x28,
       0x00,
       0x09,
       0x00,
       0x0a,
-      // `second_z` start (11), end (12)
+      0x32,
       0x00,
       0x0b,
       0x00,
       0x0c,
+      0x3c,
+  };
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
+
+  auto data = CartesianPositionData::CreateFromBuffer(
+      *buffer, CartesianBitDepth::k16Bit, /*is_dual=*/true);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_TRUE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterBezier);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 1);
+  EXPECT_EQ(*data->first_position().x.control_point_value(), 2);
+  EXPECT_EQ(*data->first_position().x.control_point_relative_time(), 10);
+  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 30);
+  ASSERT_TRUE(data->second_position().has_value());
+  EXPECT_EQ(*data->second_position()->x.end_point_value(), 7);
+  EXPECT_EQ(*data->second_position()->x.control_point_value(), 8);
+  EXPECT_EQ(*data->second_position()->x.control_point_relative_time(), 40);
+  EXPECT_EQ(*data->second_position()->z.control_point_relative_time(), 60);
+}
+
+TEST(CreateFromBuffer, ReturnsErrorForDualPointLinearAnimation16Bit) {
+  std::vector<uint8_t> source = {
+      // `animation_type` (1 = kLinear)
+      0x01, 0x00, 0x01, 0x00, 0x02,
   };
   auto buffer =
       MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
@@ -519,41 +634,10 @@ TEST(CreateFromBuffer, ReturnsErrorForDualPointNonStepAnimation16Bit) {
   EXPECT_THAT(data, Not(IsOk()));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(CreateFromBuffer, DISABLED_ReadsDualPointLinearAnimation16Bit) {
+TEST(CreateFromBuffer, ReturnsErrorForDualPointBezierAnimation16Bit) {
   std::vector<uint8_t> source = {
-      // `animation_type` (1 = kLinear)
-      0x01,
-      // `first_x` start (1), end (2)
-      0x00,
-      0x01,
-      0x00,
-      0x02,
-      // `first_y` start (3), end (4)
-      0x00,
-      0x03,
-      0x00,
-      0x04,
-      // `first_z` start (5), end (6)
-      0x00,
-      0x05,
-      0x00,
-      0x06,
-      // `second_x` start (7), end (8)
-      0x00,
-      0x07,
-      0x00,
-      0x08,
-      // `second_y` start (9), end (10)
-      0x00,
-      0x09,
-      0x00,
-      0x0a,
-      // `second_z` start (11), end (12)
-      0x00,
-      0x0b,
-      0x00,
-      0x0c,
+      // `animation_type` (2 = kBezier)
+      0x02, 0x00, 0x01, 0x00, 0x02,
   };
   auto buffer =
       MemoryBasedReadBitBuffer::CreateFromSpan(absl::MakeConstSpan(source));
@@ -561,14 +645,7 @@ TEST(CreateFromBuffer, DISABLED_ReadsDualPointLinearAnimation16Bit) {
   auto data = CartesianPositionData::CreateFromBuffer(
       *buffer, CartesianBitDepth::k16Bit, /*is_dual=*/true);
 
-  ASSERT_THAT(data, IsOk());
-  EXPECT_TRUE(data->is_dual());
-  EXPECT_EQ(data->animation_type(), AnimationType::kLinear);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
-  ASSERT_TRUE(data->second_position().has_value());
-  EXPECT_EQ(*data->second_position()->x.start_point_value(), 7);
-  EXPECT_EQ(*data->second_position()->x.end_point_value(), 8);
+  EXPECT_THAT(data, Not(IsOk()));
 }
 
 // ============================================================================
@@ -684,7 +761,6 @@ TEST(Create, CreatesSinglePointStepAnimation8Bit) {
   EXPECT_EQ(*data->first_position().z.start_point_value(), 100);
 }
 
-// TODO(b/571087734): Remove once dynamic objects are supported.
 TEST(Create, ReturnsErrorForLinearAnimation8Bit) {
   CartesianPosition pos{
       .x = AnimatedParameterData<int16_t>::MakeLinear(1, 2),
@@ -698,24 +774,6 @@ TEST(Create, ReturnsErrorForLinearAnimation8Bit) {
   EXPECT_THAT(data, Not(IsOk()));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(Create, DISABLED_CreatesSinglePointLinearAnimation8Bit) {
-  CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeLinear(1, 2),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(-2, -3),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(127, 0),
-  };
-
-  auto data = CartesianPositionData::Create(AnimationType::kLinear,
-                                            CartesianBitDepth::k8Bit, pos);
-
-  ASSERT_THAT(data, IsOk());
-  EXPECT_EQ(data->animation_type(), AnimationType::kLinear);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
-}
-
-// TODO(b/571087734): Remove once dynamic objects are supported.
 TEST(Create, ReturnsErrorForBezierAnimation8Bit) {
   CartesianPosition pos{
       .x = AnimatedParameterData<int16_t>::MakeBezier(1, 2, 3, 5),
@@ -729,50 +787,79 @@ TEST(Create, ReturnsErrorForBezierAnimation8Bit) {
   EXPECT_THAT(data, Not(IsOk()));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(Create, DISABLED_CreatesSinglePointBezierAnimation8Bit) {
+TEST(Create, CreatesSinglePointInterLinearAnimation8Bit) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeBezier(1, 2, 3, 5),
-      .y = AnimatedParameterData<int16_t>::MakeBezier(-2, -3, -4, 10),
-      .z = AnimatedParameterData<int16_t>::MakeBezier(127, 0, 50, 15),
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(2),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(-3),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(0),
   };
 
-  auto data = CartesianPositionData::Create(AnimationType::kBezier,
+  auto data = CartesianPositionData::Create(AnimationType::kInterLinear,
                                             CartesianBitDepth::k8Bit, pos);
 
   ASSERT_THAT(data, IsOk());
-  EXPECT_EQ(data->animation_type(), AnimationType::kBezier);
+  EXPECT_FALSE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k8Bit);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
+  EXPECT_EQ(*data->first_position().y.end_point_value(), -3);
+  EXPECT_EQ(*data->first_position().z.end_point_value(), 0);
+}
+
+TEST(Create, CreatesSinglePointInterBezierAnimation8Bit) {
+  CartesianPosition pos{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(2, 3, 5),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(-3, -4, 10),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(0, 50, 15),
+  };
+
+  auto data = CartesianPositionData::Create(AnimationType::kInterBezier,
+                                            CartesianBitDepth::k8Bit, pos);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_FALSE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterBezier);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k8Bit);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
   EXPECT_EQ(*data->first_position().x.control_point_value(), 3);
+  EXPECT_EQ(*data->first_position().x.control_point_relative_time(), 5);
+  EXPECT_EQ(*data->first_position().y.control_point_relative_time(), 10);
+  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 15);
 }
 
-// TODO(b/571087734): Remove once dynamic objects are supported.
-TEST(Create, ReturnsErrorForInterLinearAnimation8Bit) {
+TEST(Create, CreatesSinglePointInterLinearAnimation16Bit) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeInterLinear(2),
-      .y = AnimatedParameterData<int16_t>::MakeInterLinear(-3),
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(32767),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(-32768),
       .z = AnimatedParameterData<int16_t>::MakeInterLinear(0),
   };
 
   auto data = CartesianPositionData::Create(AnimationType::kInterLinear,
-                                            CartesianBitDepth::k8Bit, pos);
-
-  EXPECT_THAT(data, Not(IsOk()));
-}
-
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(Create, DISABLED_CreatesSinglePointInterLinearAnimation8Bit) {
-  CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeInterLinear(2),
-      .y = AnimatedParameterData<int16_t>::MakeInterLinear(-3),
-      .z = AnimatedParameterData<int16_t>::MakeInterLinear(0),
-  };
-
-  auto data = CartesianPositionData::Create(AnimationType::kInterLinear,
-                                            CartesianBitDepth::k8Bit, pos);
+                                            CartesianBitDepth::k16Bit, pos);
 
   ASSERT_THAT(data, IsOk());
   EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
-  EXPECT_EQ(*data->first_position().x.end_point_value(), 2);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 32767);
+  EXPECT_EQ(*data->first_position().y.end_point_value(), -32768);
+}
+
+TEST(Create, CreatesSinglePointInterBezierAnimation16Bit) {
+  CartesianPosition pos{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(32767, 1000, 64),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(-32768, -2000, 128),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(0, 500, 192),
+  };
+
+  auto data = CartesianPositionData::Create(AnimationType::kInterBezier,
+                                            CartesianBitDepth::k16Bit, pos);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterBezier);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
+  EXPECT_EQ(*data->first_position().x.control_point_value(), 1000);
+  EXPECT_EQ(*data->first_position().y.control_point_relative_time(), 128);
+  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 192);
 }
 
 TEST(Create, CreatesSinglePointStepAnimation16Bit) {
@@ -817,24 +904,24 @@ TEST(Create, ReturnsErrorWhen8BitCoordinateBelowMinimum) {
 
 TEST(Create, ReturnsErrorWhen8BitEndPointExceedsMaximum) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeLinear(0, 128),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(128),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(0),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(0),
   };
 
-  EXPECT_THAT(CartesianPositionData::Create(AnimationType::kLinear,
+  EXPECT_THAT(CartesianPositionData::Create(AnimationType::kInterLinear,
                                             CartesianBitDepth::k8Bit, pos),
               Not(IsOk()));
 }
 
 TEST(Create, ReturnsErrorWhen8BitControlPointExceedsMaximum) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 128, 5),
-      .y = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 5),
-      .z = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 5),
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(0, 128, 5),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(0, 0, 5),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(0, 0, 5),
   };
 
-  EXPECT_THAT(CartesianPositionData::Create(AnimationType::kBezier,
+  EXPECT_THAT(CartesianPositionData::Create(AnimationType::kInterBezier,
                                             CartesianBitDepth::k8Bit, pos),
               Not(IsOk()));
 }
@@ -842,11 +929,11 @@ TEST(Create, ReturnsErrorWhen8BitControlPointExceedsMaximum) {
 TEST(Create, ReturnsErrorWhenAnimationTypeMismatchesX) {
   CartesianPosition pos{
       .x = AnimatedParameterData<int16_t>::MakeStep(0),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(0),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(0),
   };
 
-  EXPECT_THAT(CartesianPositionData::Create(AnimationType::kLinear,
+  EXPECT_THAT(CartesianPositionData::Create(AnimationType::kInterLinear,
                                             CartesianBitDepth::k8Bit, pos),
               Not(IsOk()));
 }
@@ -916,8 +1003,7 @@ TEST(CreateDual, CreatesDualPointStepAnimation8Bit) {
   EXPECT_EQ(*data->second_position()->x.start_point_value(), 4);
 }
 
-// TODO(b/571087734): Remove once dynamic objects are supported.
-TEST(CreateDual, ReturnsErrorForDualPointNonStepAnimation16Bit) {
+TEST(CreateDual, ReturnsErrorForDualPointLinearAnimation16Bit) {
   CartesianPosition pos1{
       .x = AnimatedParameterData<int16_t>::MakeLinear(1000, 2000),
       .y = AnimatedParameterData<int16_t>::MakeLinear(3000, 4000),
@@ -935,28 +1021,96 @@ TEST(CreateDual, ReturnsErrorForDualPointNonStepAnimation16Bit) {
   EXPECT_THAT(data, Not(IsOk()));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(CreateDual, DISABLED_CreatesDualPointLinearAnimation16Bit) {
+TEST(CreateDual, ReturnsErrorForDualPointBezierAnimation16Bit) {
   CartesianPosition pos1{
-      .x = AnimatedParameterData<int16_t>::MakeLinear(1000, 2000),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(3000, 4000),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(5000, 6000),
+      .x = AnimatedParameterData<int16_t>::MakeBezier(1000, 2000, 1500, 64),
+      .y = AnimatedParameterData<int16_t>::MakeBezier(3000, 4000, 3500, 64),
+      .z = AnimatedParameterData<int16_t>::MakeBezier(5000, 6000, 5500, 64),
   };
   CartesianPosition pos2{
-      .x = AnimatedParameterData<int16_t>::MakeLinear(7000, 8000),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(9000, 10000),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(11000, 12000),
+      .x = AnimatedParameterData<int16_t>::MakeBezier(7000, 8000, 7500, 64),
+      .y = AnimatedParameterData<int16_t>::MakeBezier(9000, 10000, 9500, 64),
+      .z = AnimatedParameterData<int16_t>::MakeBezier(11000, 12000, 11500, 64),
   };
 
   auto data = CartesianPositionData::CreateDual(
-      AnimationType::kLinear, CartesianBitDepth::k16Bit, pos1, pos2);
+      AnimationType::kBezier, CartesianBitDepth::k16Bit, pos1, pos2);
+
+  EXPECT_THAT(data, Not(IsOk()));
+}
+
+TEST(CreateDual, CreatesDualPointInterLinearAnimation8Bit) {
+  CartesianPosition pos1{
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(1),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(2),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(3),
+  };
+  CartesianPosition pos2{
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(4),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(5),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(6),
+  };
+
+  auto data = CartesianPositionData::CreateDual(
+      AnimationType::kInterLinear, CartesianBitDepth::k8Bit, pos1, pos2);
 
   ASSERT_THAT(data, IsOk());
   EXPECT_TRUE(data->is_dual());
-  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
-  EXPECT_EQ(*data->first_position().x.start_point_value(), 1000);
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k8Bit);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 1);
   ASSERT_TRUE(data->second_position().has_value());
-  EXPECT_EQ(*data->second_position()->x.start_point_value(), 7000);
+  EXPECT_EQ(*data->second_position()->x.end_point_value(), 4);
+}
+
+TEST(CreateDual, CreatesDualPointInterLinearAnimation16Bit) {
+  CartesianPosition pos1{
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(2000),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(4000),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(6000),
+  };
+  CartesianPosition pos2{
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(8000),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(10000),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(12000),
+  };
+
+  auto data = CartesianPositionData::CreateDual(
+      AnimationType::kInterLinear, CartesianBitDepth::k16Bit, pos1, pos2);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_TRUE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterLinear);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
+  EXPECT_EQ(*data->first_position().x.end_point_value(), 2000);
+  ASSERT_TRUE(data->second_position().has_value());
+  EXPECT_EQ(*data->second_position()->x.end_point_value(), 8000);
+}
+
+TEST(CreateDual, CreatesDualPointInterBezierAnimation16Bit) {
+  CartesianPosition pos1{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(2000, 1500, 32),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(4000, 3500, 64),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(6000, 5500, 96),
+  };
+  CartesianPosition pos2{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(8000, 7500, 128),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(10000, 9500, 160),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(12000, 11500, 192),
+  };
+
+  auto data = CartesianPositionData::CreateDual(
+      AnimationType::kInterBezier, CartesianBitDepth::k16Bit, pos1, pos2);
+
+  ASSERT_THAT(data, IsOk());
+  EXPECT_TRUE(data->is_dual());
+  EXPECT_EQ(data->animation_type(), AnimationType::kInterBezier);
+  EXPECT_EQ(data->bit_depth(), CartesianBitDepth::k16Bit);
+  EXPECT_EQ(*data->first_position().x.control_point_value(), 1500);
+  EXPECT_EQ(*data->first_position().z.control_point_relative_time(), 96);
+  ASSERT_TRUE(data->second_position().has_value());
+  EXPECT_EQ(*data->second_position()->x.control_point_value(), 7500);
+  EXPECT_EQ(*data->second_position()->z.control_point_relative_time(), 192);
 }
 
 TEST(CreateDual, ReturnsErrorWhenFirstPositionCoordinateOutOfBounds) {
@@ -1056,66 +1210,73 @@ TEST(Write, StepAnimationWritesCorrectly8Bit) {
                              }));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(Write, DISABLED_LinearAnimationWritesCorrectly8Bit) {
+TEST(Write, InterLinearAnimationWritesCorrectly8Bit) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeLinear(1, 2),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(-2, -3),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(127, 0),
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(2),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(-3),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(0),
   };
   const auto data = CartesianPositionData::Create(
-      AnimationType::kLinear, CartesianBitDepth::k8Bit, pos);
+      AnimationType::kInterLinear, CartesianBitDepth::k8Bit, pos);
   ASSERT_THAT(data, IsOk());
 
-  WriteBitBuffer wb(7);
+  WriteBitBuffer wb(4);
   EXPECT_THAT(data->Write(wb), IsOk());
+
   EXPECT_EQ(wb.bit_buffer(), (std::vector<uint8_t>{
-                                 // `animation_type`
-                                 0x01,
-                                 // `x` start, end
-                                 0x01,
+                                 // `animation_type` (3 = kInterLinear)
+                                 0x03,
+                                 // `x` end
                                  0x02,
-                                 // `y` start (-2 = 254), end (-3 = 253)
-                                 254,
+                                 // `y` end (-3 = 253)
                                  253,
-                                 // `z` start, end
-                                 127,
+                                 // `z` end
                                  0x00,
                              }));
+  auto rb = MemoryBasedReadBitBuffer::CreateFromSpan(
+      absl::MakeConstSpan(wb.bit_buffer()));
+  const auto round_tripped = CartesianPositionData::CreateFromBuffer(
+      *rb, CartesianBitDepth::k8Bit, /*is_dual=*/false);
+  ASSERT_THAT(round_tripped, IsOk());
+  EXPECT_EQ(*round_tripped, *data);
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(Write, DISABLED_BezierAnimationWritesCorrectly8Bit) {
+TEST(Write, InterBezierAnimationWritesCorrectly8Bit) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeBezier(1, 2, 3, 5),
-      .y = AnimatedParameterData<int16_t>::MakeBezier(-2, -3, -4, 10),
-      .z = AnimatedParameterData<int16_t>::MakeBezier(127, 0, 50, 15),
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(2, 3, 5),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(-3, -4, 10),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(0, 50, 15),
   };
   const auto data = CartesianPositionData::Create(
-      AnimationType::kBezier, CartesianBitDepth::k8Bit, pos);
+      AnimationType::kInterBezier, CartesianBitDepth::k8Bit, pos);
   ASSERT_THAT(data, IsOk());
 
-  WriteBitBuffer wb(13);
+  WriteBitBuffer wb(10);
   EXPECT_THAT(data->Write(wb), IsOk());
+
   EXPECT_EQ(wb.bit_buffer(), (std::vector<uint8_t>{
-                                 // `animation_type`
-                                 0x02,
-                                 // `x` start, end, control, rel_time
-                                 0x01,
+                                 // `animation_type` (4 = kInterBezier)
+                                 0x04,
+                                 // `x` end, control, rel_time
                                  0x02,
                                  0x03,
                                  0x05,
-                                 // `y` start, end, control, rel_time
-                                 254,
+                                 // `y` end (-3 = 253), control (-4 = 252),
+                                 // rel_time
                                  253,
                                  252,
                                  0x0a,
-                                 // `z` start, end, control, rel_time
-                                 127,
+                                 // `z` end, control, rel_time
                                  0x00,
                                  50,
                                  0x0f,
                              }));
+  auto rb = MemoryBasedReadBitBuffer::CreateFromSpan(
+      absl::MakeConstSpan(wb.bit_buffer()));
+  const auto round_tripped = CartesianPositionData::CreateFromBuffer(
+      *rb, CartesianBitDepth::k8Bit, /*is_dual=*/false);
+  ASSERT_THAT(round_tripped, IsOk());
+  EXPECT_EQ(*round_tripped, *data);
 }
 
 TEST(Write, StepAnimationWritesCorrectly16Bit) {
@@ -1145,38 +1306,81 @@ TEST(Write, StepAnimationWritesCorrectly16Bit) {
                              }));
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(Write, DISABLED_LinearAnimationWritesCorrectly16Bit) {
+TEST(Write, InterLinearAnimationWritesCorrectly16Bit) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeLinear(1, 2),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(-2, -3),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(32767, 0),
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(2),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(-3),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(32767),
   };
   const auto data = CartesianPositionData::Create(
-      AnimationType::kLinear, CartesianBitDepth::k16Bit, pos);
+      AnimationType::kInterLinear, CartesianBitDepth::k16Bit, pos);
   ASSERT_THAT(data, IsOk());
 
-  WriteBitBuffer wb(13);
+  WriteBitBuffer wb(7);
   EXPECT_THAT(data->Write(wb), IsOk());
+
   EXPECT_EQ(wb.bit_buffer(), (std::vector<uint8_t>{
-                                 // `animation_type`
-                                 0x01,
-                                 // `x` start, end
-                                 0x00,
-                                 0x01,
+                                 // `animation_type` (3 = kInterLinear)
+                                 0x03,
+                                 // `x` end (2)
                                  0x00,
                                  0x02,
-                                 // `y` start, end
-                                 0xff,
-                                 0xfe,
+                                 // `y` end (-3)
                                  0xff,
                                  0xfd,
-                                 // `z` start, end
+                                 // `z` end (32767)
                                  0x7f,
                                  0xff,
-                                 0x00,
-                                 0x00,
                              }));
+  auto rb = MemoryBasedReadBitBuffer::CreateFromSpan(
+      absl::MakeConstSpan(wb.bit_buffer()));
+  const auto round_tripped = CartesianPositionData::CreateFromBuffer(
+      *rb, CartesianBitDepth::k16Bit, /*is_dual=*/false);
+  ASSERT_THAT(round_tripped, IsOk());
+  EXPECT_EQ(*round_tripped, *data);
+}
+
+TEST(Write, InterBezierAnimationWritesCorrectly16Bit) {
+  CartesianPosition pos{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(2, 3, 5),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(-3, -4, 10),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(0, 50, 15),
+  };
+  const auto data = CartesianPositionData::Create(
+      AnimationType::kInterBezier, CartesianBitDepth::k16Bit, pos);
+  ASSERT_THAT(data, IsOk());
+
+  WriteBitBuffer wb(16);
+  EXPECT_THAT(data->Write(wb), IsOk());
+
+  EXPECT_EQ(wb.bit_buffer(), (std::vector<uint8_t>{
+                                 // `animation_type` (4 = kInterBezier)
+                                 0x04,
+                                 // `x` end (2), control (3), rel_time (5)
+                                 0x00,
+                                 0x02,
+                                 0x00,
+                                 0x03,
+                                 0x05,
+                                 // `y` end (-3), control (-4), rel_time (10)
+                                 0xff,
+                                 0xfd,
+                                 0xff,
+                                 0xfc,
+                                 0x0a,
+                                 // `z` end (0), control (50), rel_time (15)
+                                 0x00,
+                                 0x00,
+                                 0x00,
+                                 0x32,
+                                 0x0f,
+                             }));
+  auto rb = MemoryBasedReadBitBuffer::CreateFromSpan(
+      absl::MakeConstSpan(wb.bit_buffer()));
+  const auto round_tripped = CartesianPositionData::CreateFromBuffer(
+      *rb, CartesianBitDepth::k16Bit, /*is_dual=*/false);
+  ASSERT_THAT(round_tripped, IsOk());
+  EXPECT_EQ(*round_tripped, *data);
 }
 
 // ============================================================================
@@ -1245,6 +1449,60 @@ TEST(Write, StepAnimationWritesCorrectlyForDualPoints16Bit) {
                              }));
 }
 
+TEST(Write, InterLinearAnimationWritesCorrectlyForDualPoints8Bit) {
+  CartesianPosition pos1{
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(1),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(2),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(3),
+  };
+  CartesianPosition pos2{
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(4),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(5),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(6),
+  };
+  const auto data = CartesianPositionData::CreateDual(
+      AnimationType::kInterLinear, CartesianBitDepth::k8Bit, pos1, pos2);
+  ASSERT_THAT(data, IsOk());
+
+  WriteBitBuffer wb(7);
+  EXPECT_THAT(data->Write(wb), IsOk());
+
+  EXPECT_EQ(wb.bit_buffer(),
+            (std::vector<uint8_t>{0x03, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06}));
+  auto rb = MemoryBasedReadBitBuffer::CreateFromSpan(
+      absl::MakeConstSpan(wb.bit_buffer()));
+  const auto round_tripped = CartesianPositionData::CreateFromBuffer(
+      *rb, CartesianBitDepth::k8Bit, /*is_dual=*/true);
+  ASSERT_THAT(round_tripped, IsOk());
+  EXPECT_EQ(*round_tripped, *data);
+}
+
+TEST(Write, InterBezierAnimationWritesCorrectlyForDualPoints16Bit) {
+  CartesianPosition pos1{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(1, 2, 10),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(3, 4, 20),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(5, 6, 30),
+  };
+  CartesianPosition pos2{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(7, 8, 40),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(9, 10, 50),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(11, 12, 60),
+  };
+  const auto data = CartesianPositionData::CreateDual(
+      AnimationType::kInterBezier, CartesianBitDepth::k16Bit, pos1, pos2);
+  ASSERT_THAT(data, IsOk());
+
+  WriteBitBuffer wb(31);
+  EXPECT_THAT(data->Write(wb), IsOk());
+
+  auto rb = MemoryBasedReadBitBuffer::CreateFromSpan(
+      absl::MakeConstSpan(wb.bit_buffer()));
+  const auto round_tripped = CartesianPositionData::CreateFromBuffer(
+      *rb, CartesianBitDepth::k16Bit, /*is_dual=*/true);
+  ASSERT_THAT(round_tripped, IsOk());
+  EXPECT_EQ(*round_tripped, *data);
+}
+
 // ============================================================================
 // AbslStringify / ToString Tests
 // ============================================================================
@@ -1274,33 +1532,60 @@ TEST(AbslStringify, FormatsStepAnimationForSinglePoint) {
             "     start_point_value= 100");
 }
 
-// TODO(b/571087734): Re-enable once dynamic objects are supported.
-TEST(AbslStringify, DISABLED_FormatsLinearAnimationForSinglePoint) {
+TEST(AbslStringify, FormatsInterLinearAnimationForSinglePoint8Bit) {
   CartesianPosition pos{
-      .x = AnimatedParameterData<int16_t>::MakeLinear(1, 2),
-      .y = AnimatedParameterData<int16_t>::MakeLinear(-2, -3),
-      .z = AnimatedParameterData<int16_t>::MakeLinear(127, 0),
+      .x = AnimatedParameterData<int16_t>::MakeInterLinear(2),
+      .y = AnimatedParameterData<int16_t>::MakeInterLinear(-3),
+      .z = AnimatedParameterData<int16_t>::MakeInterLinear(0),
   };
   const auto data = CartesianPositionData::Create(
-      AnimationType::kLinear, CartesianBitDepth::k8Bit, pos);
+      AnimationType::kInterLinear, CartesianBitDepth::k8Bit, pos);
   ASSERT_THAT(data, IsOk());
 
   const std::string formatted = absl::StrCat(*data);
 
   EXPECT_EQ(formatted,
-            "    animation_type= 1\n"
+            "    animation_type= 3\n"
             "    x:\n"
-            "     // Linear\n"
-            "     start_point_value= 1\n"
+            "     // InterLinear\n"
             "     end_point_value= 2\n"
             "    y:\n"
-            "     // Linear\n"
-            "     start_point_value= -2\n"
+            "     // InterLinear\n"
             "     end_point_value= -3\n"
             "    z:\n"
-            "     // Linear\n"
-            "     start_point_value= 127\n"
+            "     // InterLinear\n"
             "     end_point_value= 0");
+}
+
+TEST(AbslStringify, FormatsInterBezierAnimationForSinglePoint8Bit) {
+  CartesianPosition pos{
+      .x = AnimatedParameterData<int16_t>::MakeInterBezier(2, 3, 5),
+      .y = AnimatedParameterData<int16_t>::MakeInterBezier(-3, -4, 10),
+      .z = AnimatedParameterData<int16_t>::MakeInterBezier(0, 50, 15),
+  };
+  const auto data = CartesianPositionData::Create(
+      AnimationType::kInterBezier, CartesianBitDepth::k8Bit, pos);
+  ASSERT_THAT(data, IsOk());
+
+  const std::string formatted = absl::StrCat(*data);
+
+  EXPECT_EQ(formatted,
+            "    animation_type= 4\n"
+            "    x:\n"
+            "     // InterBezier\n"
+            "     end_point_value= 2\n"
+            "     control_point_value= 3\n"
+            "     control_point_relative_time= 5\n"
+            "    y:\n"
+            "     // InterBezier\n"
+            "     end_point_value= -3\n"
+            "     control_point_value= -4\n"
+            "     control_point_relative_time= 10\n"
+            "    z:\n"
+            "     // InterBezier\n"
+            "     end_point_value= 0\n"
+            "     control_point_value= 50\n"
+            "     control_point_relative_time= 15");
 }
 
 TEST(AbslStringify, FormatsStepAnimationForDualPoints) {
