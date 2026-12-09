@@ -118,6 +118,12 @@ class ParameterBlockObu : public ObuBase {
       InternalTimestamp start_time, InternalTimestamp end_time,
       InternalTimestamp target_time, float& target_mix_gain_db);
 
+  /*!\brief Gets parameter definition type of the OBU.
+   *
+   * \return Type of the associated parameter definition.
+   */
+  ParamDefinition::ParameterDefinitionType GetParamDefinitionType() const;
+
   /*!\brief Gets the duration of the parameter block.
    *
    * \return Duration of the OBU.

@@ -141,6 +141,11 @@ absl::Status ParameterBlockObu::InterpolateMixGainParameterData(
       start_time, end_time, target_time, target_mix_gain_db);
 }
 
+ParamDefinition::ParameterDefinitionType
+ParameterBlockObu::GetParamDefinitionType() const {
+  return param_definition_.GetType();
+}
+
 DecodedUleb128 ParameterBlockObu::GetDuration() const {
   return schedule_.has_value() ? schedule_->GetDuration()
                                : param_definition_.GetDuration();

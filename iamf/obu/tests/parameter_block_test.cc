@@ -194,6 +194,32 @@ TEST(CreateMode1, ReturnsNullptrWhenParamDefinitionIsMode0) {
       nullptr);
 }
 
+TEST(GetParamDefinitionType, ReturnsMixGainTypeForMixGainObu) {
+  const MixGainParamDefinition param_definition = CreateParamDefinitionMode0();
+  const std::unique_ptr<ParameterBlockObu> obu =
+      ParameterBlockObu::CreateMode0(ObuHeader(), param_definition);
+  ASSERT_THAT(obu, NotNull());
+
+  const ParamDefinition::ParameterDefinitionType type =
+      obu->GetParamDefinitionType();
+
+  EXPECT_EQ(type, ParamDefinition::kParameterDefinitionMixGain);
+}
+
+TEST(GetParamDefinitionType, ReturnsDemixingTypeForDemixingObu) {
+  const DemixingParamDefinition param_definition(
+      MakeOneSubblockParamDefinitionBaseArgs(kParameterId, kParameterRate,
+                                             kDuration));
+  const std::unique_ptr<ParameterBlockObu> obu =
+      ParameterBlockObu::CreateMode0(ObuHeader(), param_definition);
+  ASSERT_THAT(obu, NotNull());
+
+  const ParamDefinition::ParameterDefinitionType type =
+      obu->GetParamDefinitionType();
+
+  EXPECT_EQ(type, ParamDefinition::kParameterDefinitionDemixing);
+}
+
 TEST(CreateFromBuffer, InvalidWhenDurationIsZero) {
   // Parameter with duration 0.
   const std::vector<uint8_t> kParameterBlockWithZeroDuration = {
