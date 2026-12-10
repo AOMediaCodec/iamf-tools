@@ -13,6 +13,7 @@
 #include "iamf/cli/renderer/oar_layout_renderer.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -27,6 +28,7 @@
 #include "absl/log/absl_log.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
@@ -513,10 +515,18 @@ absl::Status MaybeUpdateObjectPositionsForOar(
     RETURN_IF_NOT_OK(
         ValidateNotNull(parameter_block_obu.subblocks_[i], "subblocks_[i]"));
     if (is_polar) {
-      RETURN_IF_NOT_OK(oar.UpdatePolarObjectPositions(
+      // TODO(b/593523977): Temporary unpacking until PositionStateTracker lands
+      // and supplies resolved polar positions directly.
+      const auto& polar_data = *static_cast<const PolarPositionData*>(
+          parameter_block_obu.subblocks_[i].get());
+      const std::array<PolarPosition, 2> positions = {
+          polar_data.first_position(),
+          polar_data.second_position().value_or(PolarPosition{}),
+      };
+      const size_t num_positions = polar_data.is_dual() ? 2 : 1;
+      ABSL_RETURN_IF_ERROR(oar.UpdatePolarObjectPositions(
           audio_element_id, duration,
-          *static_cast<const PolarPositionData*>(
-              parameter_block_obu.subblocks_[i].get())));
+          absl::MakeConstSpan(positions).first(num_positions)));
     } else {
       RETURN_IF_NOT_OK(oar.UpdateCartesianObjectPositions(
           audio_element_id, duration,

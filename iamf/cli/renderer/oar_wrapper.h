@@ -57,7 +57,8 @@ namespace iamf_tools {
  *     }
  *     oar->UpdateDownmixMode(...);
  *     if (this audio element is object-based) {
- *       oar->UpdateObjectPositions(...);
+ *       oar->UpdatePolarObjectPositions(...);
+ *       // or oar->UpdateCartesianObjectPositions(...);
  *     }
  *   }
  *   for (all parameter subblocks of the output mix gain) {
@@ -143,11 +144,10 @@ class OarWrapper {
                         absl::Span<const OarSampleType> input_buffer,
                         uint32_t num_channels);
 
-  /*!\brief Updates the element mix gain of an audio element.
+  /*!\brief Updates element mix gain of audio element.
    *
-   * Oar supports sub-frame parameter specifications ("parameter subblocks" in
-   * the Iamf Spec). So it is possible to call this method many times within a
-   * frame, as long as the total duration equals to one frame.
+   * OAR supports sub-frame and multi-frame parameter specifications
+   * ("parameter subblocks" in IAMF Spec), queueing updates in FIFO order.
    *
    * \param audio_element_id ID of the audio element to be updated.
    * \param duration Duration of this parameter subblock.
@@ -205,18 +205,22 @@ class OarWrapper {
       uint32_t audio_element_id, uint32_t duration,
       const PositionParamVariant& position_param_definition);
 
-  /*!\brief Updates polar object positions of an audio element from parameter
-   *        data.
+  /*!\brief Updates polar object positions of audio element from resolved
+   *        positions.
    *
-   * \param audio_element_id ID of the audio element to be updated.
-   * \param duration Duration in samples for which this metadata is valid.
-   * \param polar_position_data Parameter data defining the animated polar
-   *        object positions for this subblock.
-   * \return `absl::OkStatus()` on success. A specific status on failure.
+   * Supports `AnimationType::kStep` and `AnimationType::kLinear`. Callers must
+   * resolve inter-subblock animation types (`AnimationType::kInterLinear`)
+   * before calling this method.
+   *
+   * \param audio_element_id ID of audio element to be updated.
+   * \param duration Duration in samples for which metadata is valid.
+   * \param polar_positions Resolved polar positions, one per object in audio
+   *        element.
+   * \return `absl::OkStatus()` on success. Specific status on failure.
    */
   absl::Status UpdatePolarObjectPositions(
       uint32_t audio_element_id, uint32_t duration,
-      const PolarPositionData& polar_position_data);
+      absl::Span<const PolarPosition> polar_positions);
 
   /*!\brief Updates Cartesian object positions of an audio element from
    *        parameter data.

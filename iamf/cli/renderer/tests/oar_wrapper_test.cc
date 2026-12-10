@@ -13,6 +13,7 @@
 #include "iamf/cli/renderer/oar_wrapper.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -47,6 +48,7 @@ namespace iamf_tools {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 using ::testing::Not;
 using enum DemixingInfoParameterData::DMixPMode;
 
@@ -681,14 +683,11 @@ TEST(UpdatePolarObjectPositions, RendersAnimatedStepSinglePolarObjectPosition) {
                          kNumSamplesPerFrame, kOutputMixGainId);
   ASSERT_NE(wrapper, nullptr);
   ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
-  auto polar_left_data = PolarPositionData::Create(
-      AnimationType::kStep,
-      PolarPosition{
-          .azimuth = AnimatedParameterData<int16_t>::MakeStep(90),
-          .elevation = AnimatedParameterData<int8_t>::MakeStep(0),
-          .distance = AnimatedParameterData<uint8_t>::MakeStep(127),
-      });
-  ASSERT_THAT(polar_left_data, IsOk());
+  const std::array<PolarPosition, 1> polar_left = {PolarPosition{
+      .azimuth = AnimatedParameterData<int16_t>::MakeStep(90),
+      .elevation = AnimatedParameterData<int8_t>::MakeStep(0),
+      .distance = AnimatedParameterData<uint8_t>::MakeStep(127),
+  }};
   std::vector<float> input_buffer(kNumSamplesPerFrame, 1.0f);
   std::vector<float> polar_output(kNumSamplesPerFrame * kStereoChannels, 0.0f);
 
@@ -702,9 +701,10 @@ TEST(UpdatePolarObjectPositions, RendersAnimatedStepSinglePolarObjectPosition) {
   ASSERT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
                                            kNoMixGainParameterData),
               IsOk());
-  ASSERT_THAT(wrapper->UpdatePolarObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *polar_left_data),
-              IsOk());
+  ASSERT_THAT(
+      wrapper->UpdatePolarObjectPositions(kAudioElementId, kNumSamplesPerFrame,
+                                          absl::MakeConstSpan(polar_left)),
+      IsOk());
   ASSERT_THAT(wrapper->Render(absl::MakeSpan(polar_output)), IsOk());
 
   constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
@@ -718,8 +718,7 @@ TEST(UpdatePolarObjectPositions, RendersAnimatedStepDualPolarObjectPositions) {
                          kNumSamplesPerFrame, kOutputMixGainId);
   ASSERT_NE(wrapper, nullptr);
   ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 2), IsOk());
-  auto dual_polar_data = PolarPositionData::CreateDual(
-      AnimationType::kStep,
+  const std::array<PolarPosition, 2> dual_polar = {
       PolarPosition{
           .azimuth = AnimatedParameterData<int16_t>::MakeStep(90),
           .elevation = AnimatedParameterData<int8_t>::MakeStep(0),
@@ -729,8 +728,8 @@ TEST(UpdatePolarObjectPositions, RendersAnimatedStepDualPolarObjectPositions) {
           .azimuth = AnimatedParameterData<int16_t>::MakeStep(-90),
           .elevation = AnimatedParameterData<int8_t>::MakeStep(0),
           .distance = AnimatedParameterData<uint8_t>::MakeStep(127),
-      });
-  ASSERT_THAT(dual_polar_data, IsOk());
+      },
+  };
   std::vector<float> first_object_input(2 * kNumSamplesPerFrame, 0.0f);
   std::fill_n(first_object_input.begin(), kNumSamplesPerFrame, 1.0f);
   std::vector<float> second_object_input(2 * kNumSamplesPerFrame, 0.0f);
@@ -751,9 +750,10 @@ TEST(UpdatePolarObjectPositions, RendersAnimatedStepDualPolarObjectPositions) {
   ASSERT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
                                            kNoMixGainParameterData),
               IsOk());
-  ASSERT_THAT(wrapper->UpdatePolarObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *dual_polar_data),
-              IsOk());
+  ASSERT_THAT(
+      wrapper->UpdatePolarObjectPositions(kAudioElementId, kNumSamplesPerFrame,
+                                          absl::MakeConstSpan(dual_polar)),
+      IsOk());
   ASSERT_THAT(wrapper->Render(absl::MakeSpan(first_object_output)), IsOk());
 
   ASSERT_THAT(wrapper->AddInput(kAudioElementId,
@@ -766,9 +766,10 @@ TEST(UpdatePolarObjectPositions, RendersAnimatedStepDualPolarObjectPositions) {
   ASSERT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
                                            kNoMixGainParameterData),
               IsOk());
-  ASSERT_THAT(wrapper->UpdatePolarObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *dual_polar_data),
-              IsOk());
+  ASSERT_THAT(
+      wrapper->UpdatePolarObjectPositions(kAudioElementId, kNumSamplesPerFrame,
+                                          absl::MakeConstSpan(dual_polar)),
+      IsOk());
   ASSERT_THAT(wrapper->Render(absl::MakeSpan(second_object_output)), IsOk());
 
   constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
@@ -785,20 +786,209 @@ TEST(UpdatePolarObjectPositions, RejectsInvalidElementOrMismatchedNumObjects) {
                          kNumSamplesPerFrame, kOutputMixGainId);
   ASSERT_NE(wrapper, nullptr);
   ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
-  auto single_polar_data =
-      PolarPositionData::Create(AnimationType::kStep, PolarPosition{});
-  ASSERT_THAT(single_polar_data, IsOk());
-  auto dual_polar_data = PolarPositionData::CreateDual(
-      AnimationType::kStep, PolarPosition{}, PolarPosition{});
-  ASSERT_THAT(dual_polar_data, IsOk());
+  const std::array<PolarPosition, 1> single_position = {PolarPosition{}};
+  const std::array<PolarPosition, 2> two_positions = {PolarPosition{},
+                                                      PolarPosition{}};
+  const std::vector<PolarPosition> too_many_positions(
+      OarWrapper::kMaxNumObjects + 1);
+
+  EXPECT_THAT(wrapper->UpdatePolarObjectPositions(
+                  kNonExistentAudioElementId, kNumSamplesPerFrame,
+                  absl::MakeConstSpan(single_position)),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(
+      wrapper->UpdatePolarObjectPositions(kAudioElementId, kNumSamplesPerFrame,
+                                          absl::Span<const PolarPosition>{}),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      wrapper->UpdatePolarObjectPositions(kAudioElementId, kNumSamplesPerFrame,
+                                          absl::MakeConstSpan(two_positions)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(wrapper->UpdatePolarObjectPositions(
+                  kAudioElementId, kNumSamplesPerFrame,
+                  absl::MakeConstSpan(too_many_positions)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(UpdatePolarObjectPositions,
+     RendersResolvedLinearSinglePolarObjectPositionAcrossMultipleFrames) {
+  auto wrapper =
+      OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                         kNumSamplesPerFrame, kOutputMixGainId);
+  ASSERT_NE(wrapper, nullptr);
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+  const std::array<PolarPosition, 1> polar_left_to_right = {PolarPosition{
+      .azimuth = AnimatedParameterData<int16_t>::MakeLinear(90, -90),
+      .elevation = AnimatedParameterData<int8_t>::MakeLinear(0, 0),
+      .distance = AnimatedParameterData<uint8_t>::MakeLinear(127, 127),
+  }};
+  constexpr size_t kNumFrames = 3;
+  constexpr uint32_t kTotalDuration = kNumFrames * kNumSamplesPerFrame;
+  std::vector<float> input_buffer(kNumSamplesPerFrame, 1.0f);
+  std::array<std::vector<float>, kNumFrames> outputs;
+
+  ASSERT_THAT(wrapper->UpdatePolarObjectPositions(
+                  kAudioElementId, kTotalDuration,
+                  absl::MakeConstSpan(polar_left_to_right)),
+              IsOk());
+  for (size_t frame = 0; frame < kNumFrames; ++frame) {
+    outputs[frame].assign(kNumSamplesPerFrame * kStereoChannels, 0.0f);
+    ASSERT_THAT(wrapper->AddInput(kAudioElementId,
+                                  absl::MakeConstSpan(input_buffer), 1),
+                IsOk());
+    ASSERT_THAT(
+        wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame,
+                                      0.0f, kNoMixGainParameterData),
+        IsOk());
+    ASSERT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
+                                             kNoMixGainParameterData),
+                IsOk());
+    ASSERT_THAT(wrapper->Render(absl::MakeSpan(outputs[frame])), IsOk());
+  }
+
+  constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
+  constexpr size_t kLastRightSample = 2 * kNumSamplesPerFrame - 1;
+  // Frame 0 evaluates at t = 0 (azimuth = +90, panned left); frame 2 evaluates
+  // at t = 2/3 (azimuth = -30, panned right).
+  EXPECT_GT(outputs[0][kLastLeftSample], outputs[0][kLastRightSample]);
+  EXPECT_GT(outputs[2][kLastRightSample], outputs[2][kLastLeftSample]);
+}
+
+TEST(UpdatePolarObjectPositions,
+     RendersResolvedLinearDualPolarObjectPositions) {
+  const std::array<PolarPosition, 2> dual_linear = {
+      PolarPosition{
+          .azimuth = AnimatedParameterData<int16_t>::MakeLinear(90, -90),
+          .elevation = AnimatedParameterData<int8_t>::MakeLinear(0, 0),
+          .distance = AnimatedParameterData<uint8_t>::MakeLinear(127, 127),
+      },
+      PolarPosition{
+          .azimuth = AnimatedParameterData<int16_t>::MakeLinear(-90, 90),
+          .elevation = AnimatedParameterData<int8_t>::MakeLinear(0, 0),
+          .distance = AnimatedParameterData<uint8_t>::MakeLinear(127, 127),
+      },
+  };
+  constexpr size_t kNumFrames = 3;
+  constexpr uint32_t kTotalDuration = kNumFrames * kNumSamplesPerFrame;
+  std::vector<float> first_object_input(2 * kNumSamplesPerFrame, 0.0f);
+  std::fill_n(first_object_input.begin(), kNumSamplesPerFrame, 1.0f);
+  std::vector<float> second_object_input(2 * kNumSamplesPerFrame, 0.0f);
+  std::fill_n(second_object_input.begin() + kNumSamplesPerFrame,
+              kNumSamplesPerFrame, 1.0f);
+
+  auto render_dual_linear = [&](absl::Span<const float> input)
+      -> std::array<std::vector<float>, kNumFrames> {
+    std::array<std::vector<float>, kNumFrames> outputs;
+    auto wrapper =
+        OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                           kNumSamplesPerFrame, kOutputMixGainId);
+    EXPECT_NE(wrapper, nullptr);
+    if (wrapper == nullptr) {
+      return outputs;
+    }
+    EXPECT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 2), IsOk());
+    EXPECT_THAT(
+        wrapper->UpdatePolarObjectPositions(kAudioElementId, kTotalDuration,
+                                            absl::MakeConstSpan(dual_linear)),
+        IsOk());
+    for (size_t frame = 0; frame < kNumFrames; ++frame) {
+      outputs[frame].assign(kNumSamplesPerFrame * kStereoChannels, 0.0f);
+      EXPECT_THAT(wrapper->AddInput(kAudioElementId, input, 2), IsOk());
+      EXPECT_THAT(
+          wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame,
+                                        0.0f, kNoMixGainParameterData),
+          IsOk());
+      EXPECT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
+                                               kNoMixGainParameterData),
+                  IsOk());
+      EXPECT_THAT(wrapper->Render(absl::MakeSpan(outputs[frame])), IsOk());
+    }
+    return outputs;
+  };
+
+  const auto first_outputs =
+      render_dual_linear(absl::MakeConstSpan(first_object_input));
+  const auto second_outputs =
+      render_dual_linear(absl::MakeConstSpan(second_object_input));
+
+  constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
+  constexpr size_t kLastRightSample = 2 * kNumSamplesPerFrame - 1;
+  // First object moves left-to-right (+90 -> -90).
+  EXPECT_GT(first_outputs[0][kLastLeftSample],
+            first_outputs[0][kLastRightSample]);
+  EXPECT_GT(first_outputs[2][kLastRightSample],
+            first_outputs[2][kLastLeftSample]);
+  // Second object moves right-to-left (-90 -> +90).
+  EXPECT_GT(second_outputs[0][kLastRightSample],
+            second_outputs[0][kLastLeftSample]);
+  EXPECT_GT(second_outputs[2][kLastLeftSample],
+            second_outputs[2][kLastRightSample]);
+}
+
+TEST(UpdatePolarObjectPositions, RejectsUnsupportedPolarAnimationTypes) {
+  auto wrapper =
+      OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                         kNumSamplesPerFrame, kOutputMixGainId);
+  ASSERT_NE(wrapper, nullptr);
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+  const std::array<PolarPosition, 1> bezier_position = {PolarPosition{
+      .azimuth = AnimatedParameterData<int16_t>::MakeBezier(90, -90, 0, 128),
+      .elevation = AnimatedParameterData<int8_t>::MakeBezier(0, 0, 0, 128),
+      .distance =
+          AnimatedParameterData<uint8_t>::MakeBezier(127, 127, 127, 128),
+  }};
+  const std::array<PolarPosition, 1> inter_linear_position = {PolarPosition{
+      .azimuth = AnimatedParameterData<int16_t>::MakeInterLinear(-90),
+      .elevation = AnimatedParameterData<int8_t>::MakeInterLinear(0),
+      .distance = AnimatedParameterData<uint8_t>::MakeInterLinear(127),
+  }};
+  const std::array<PolarPosition, 1> inter_bezier_position = {PolarPosition{
+      .azimuth = AnimatedParameterData<int16_t>::MakeInterBezier(-90, 0, 128),
+      .elevation = AnimatedParameterData<int8_t>::MakeInterBezier(0, 0, 128),
+      .distance =
+          AnimatedParameterData<uint8_t>::MakeInterBezier(127, 127, 128),
+  }};
 
   EXPECT_THAT(
-      wrapper->UpdatePolarObjectPositions(
-          kNonExistentAudioElementId, kNumSamplesPerFrame, *single_polar_data),
-      Not(IsOk()));
+      wrapper->UpdatePolarObjectPositions(kAudioElementId, kNumSamplesPerFrame,
+                                          absl::MakeConstSpan(bezier_position)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(wrapper->UpdatePolarObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *dual_polar_data),
-              Not(IsOk()));
+                  kAudioElementId, kNumSamplesPerFrame,
+                  absl::MakeConstSpan(inter_linear_position)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(wrapper->UpdatePolarObjectPositions(
+                  kAudioElementId, kNumSamplesPerFrame,
+                  absl::MakeConstSpan(inter_bezier_position)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(UpdatePolarObjectPositions,
+     RejectsMismatchedAxisAnimationTypesInPolarPosition) {
+  auto wrapper =
+      OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                         kNumSamplesPerFrame, kOutputMixGainId);
+  ASSERT_NE(wrapper, nullptr);
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+  const std::array<PolarPosition, 1> mismatched_elevation = {PolarPosition{
+      .azimuth = AnimatedParameterData<int16_t>::MakeStep(90),
+      .elevation = AnimatedParameterData<int8_t>::MakeLinear(0, 10),
+      .distance = AnimatedParameterData<uint8_t>::MakeStep(127),
+  }};
+  const std::array<PolarPosition, 1> mismatched_distance = {PolarPosition{
+      .azimuth = AnimatedParameterData<int16_t>::MakeLinear(90, -90),
+      .elevation = AnimatedParameterData<int8_t>::MakeLinear(0, 0),
+      .distance = AnimatedParameterData<uint8_t>::MakeStep(127),
+  }};
+
+  EXPECT_THAT(wrapper->UpdatePolarObjectPositions(
+                  kAudioElementId, kNumSamplesPerFrame,
+                  absl::MakeConstSpan(mismatched_elevation)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(wrapper->UpdatePolarObjectPositions(
+                  kAudioElementId, kNumSamplesPerFrame,
+                  absl::MakeConstSpan(mismatched_distance)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(UpdateCartesianObjectPositions,

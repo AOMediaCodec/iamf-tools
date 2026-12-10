@@ -28,6 +28,7 @@
 #include "absl/log/absl_log.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
@@ -572,18 +573,54 @@ absl::StatusOr<roar_metadata_t> CreateDefaultObjectPositionsMetadata(
   return metadata;
 }
 
-roar_animated_polar_t CreateAnimatedPolarPosition(
+absl::StatusOr<roar_animated_polar_t> CreateAnimatedPolarPosition(
     const PolarPosition& position) {
-  const roar_polar_t start =
-      ConvertFromIamfPolarPosition(*position.azimuth.start_point_value(),
-                                   *position.elevation.start_point_value(),
-                                   *position.distance.start_point_value());
+  const AnimationType animation_type = position.azimuth.animation_type();
+  ABSL_RETURN_IF_ERROR(ValidateEqual(position.elevation.animation_type(),
+                                     animation_type,
+                                     "elevation animation_type"));
+  ABSL_RETURN_IF_ERROR(ValidateEqual(position.distance.animation_type(),
+                                     animation_type,
+                                     "distance animation_type"));
+
   roar_animated_polar_t animated_polar = {};
-  animated_polar.animation_type = ck_roar_animation_type_step;
-  animated_polar.azimuth.start = start.azimuth;
-  animated_polar.elevation.start = start.elevation;
-  animated_polar.distance.start = start.distance;
-  return animated_polar;
+  switch (animation_type) {
+    case AnimationType::kStep: {
+      const roar_polar_t start =
+          ConvertFromIamfPolarPosition(*position.azimuth.start_point_value(),
+                                       *position.elevation.start_point_value(),
+                                       *position.distance.start_point_value());
+      animated_polar.animation_type = ck_roar_animation_type_step;
+      animated_polar.azimuth.start = start.azimuth;
+      animated_polar.elevation.start = start.elevation;
+      animated_polar.distance.start = start.distance;
+      return animated_polar;
+    }
+    case AnimationType::kLinear: {
+      const roar_polar_t start =
+          ConvertFromIamfPolarPosition(*position.azimuth.start_point_value(),
+                                       *position.elevation.start_point_value(),
+                                       *position.distance.start_point_value());
+      const roar_polar_t end =
+          ConvertFromIamfPolarPosition(*position.azimuth.end_point_value(),
+                                       *position.elevation.end_point_value(),
+                                       *position.distance.end_point_value());
+      animated_polar.animation_type = ck_roar_animation_type_linear;
+      animated_polar.azimuth.start = start.azimuth;
+      animated_polar.azimuth.end = end.azimuth;
+      animated_polar.elevation.start = start.elevation;
+      animated_polar.elevation.end = end.elevation;
+      animated_polar.distance.start = start.distance;
+      animated_polar.distance.end = end.distance;
+      return animated_polar;
+    }
+    case AnimationType::kBezier:
+    case AnimationType::kInterLinear:
+    case AnimationType::kInterBezier:
+    default:
+      return absl::InvalidArgumentError(
+          absl::StrCat("Unsupported polar animation type= ", animation_type));
+  }
 }
 
 roar_animated_cartesian_t CreateAnimatedCartesianPosition(
@@ -610,29 +647,27 @@ roar_animated_cartesian_t CreateAnimatedCartesianPosition(
 
 absl::StatusOr<roar_metadata_t> CreateAnimatedPolarPositionsMetadata(
     uint32_t expected_num_objects, uint32_t duration,
-    const PolarPositionData& polar_data) {
-  // TODO(b/516667116): Support more than just step animation for object
-  // positions.
-  if (polar_data.animation_type() != AnimationType::kStep) {
-    return absl::UnimplementedError(absl::StrCat("Unsupported animation type= ",
-                                                 polar_data.animation_type()));
+    absl::Span<const PolarPosition> polar_positions) {
+  if (polar_positions.size() > OarWrapper::kMaxNumObjects) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Too many polar objects: ", polar_positions.size(), " > ",
+                     OarWrapper::kMaxNumObjects));
   }
+  ABSL_RETURN_IF_ERROR(ValidateEqual(polar_positions.size(),
+                                     static_cast<size_t>(expected_num_objects),
+                                     "num_objects"));
 
   roar_metadata_t metadata = {};
   metadata.type = ck_roar_metadata_object_positions;
-  RETURN_IF_NOT_OK(StaticCastIfInRange<uint32_t, int>("duration", duration,
-                                                      metadata.duration));
+  ABSL_RETURN_IF_ERROR((StaticCastIfInRange<uint32_t, int>("duration", duration,
+                                                           metadata.duration)));
   metadata.object_positions.param_type = ck_roar_param_animated;
   metadata.object_positions.position_type = ck_roar_polar;
-  metadata.object_positions.num_objects = polar_data.is_dual() ? 2 : 1;
-  RETURN_IF_NOT_OK(ValidateEqual(expected_num_objects,
-                                 metadata.object_positions.num_objects,
-                                 "num_objects"));
-  metadata.object_positions.animated_polar_positions[0] =
-      CreateAnimatedPolarPosition(polar_data.first_position());
-  if (polar_data.is_dual()) {
-    metadata.object_positions.animated_polar_positions[1] =
-        CreateAnimatedPolarPosition(*polar_data.second_position());
+  metadata.object_positions.num_objects =
+      static_cast<uint32_t>(polar_positions.size());
+  for (size_t i = 0; i < polar_positions.size(); ++i) {
+    ABSL_ASSIGN_OR_RETURN(metadata.object_positions.animated_polar_positions[i],
+                          CreateAnimatedPolarPosition(polar_positions[i]));
   }
   return metadata;
 }
@@ -924,23 +959,17 @@ absl::Status OarWrapper::SetDefaultObjectPositions(
 
 absl::Status OarWrapper::UpdatePolarObjectPositions(
     uint32_t audio_element_id, uint32_t duration,
-    const PolarPositionData& polar_position_data) {
-  const auto num_objects =
-      LookupInMap(id_to_num_objects_, audio_element_id,
-                  "Number of objects for audio element ID");
-  if (!num_objects.ok()) {
-    return num_objects.status();
-  }
+    absl::Span<const PolarPosition> polar_positions) {
+  ABSL_ASSIGN_OR_RETURN(const uint32_t num_objects,
+                        LookupInMap(id_to_num_objects_, audio_element_id,
+                                    "Number of objects for audio element ID"));
 
-  const absl::StatusOr<roar_metadata_t> metadata =
-      CreateAnimatedPolarPositionsMetadata(*num_objects, duration,
-                                           polar_position_data);
-  if (!metadata.ok()) {
-    return metadata.status();
-  }
+  ABSL_ASSIGN_OR_RETURN(const roar_metadata_t metadata,
+                        CreateAnimatedPolarPositionsMetadata(
+                            num_objects, duration, polar_positions));
 
-  const auto update_metadata_result = roar_update_audio_element_metadata(
-      oar_->roar.get(), audio_element_id, &*metadata);
+  const int update_metadata_result = roar_update_audio_element_metadata(
+      oar_->roar.get(), audio_element_id, &metadata);
   if (update_metadata_result != kOarSuccess) {
     return absl::InvalidArgumentError(absl::StrCat(
         "Failed to update object positions for audio element ID= ",
