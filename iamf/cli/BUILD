@@ -846,6 +846,21 @@ cc_library(
 )
 
 cc_library(
+    name = "position_state_tracker",
+    hdrs = ["position_state_tracker.h"],
+    deps = [
+        ":parameter_block_queue",
+        ":parameter_block_with_data",
+        ":resolved_position_data",
+        "//iamf/obu:rendering_config",
+        "//iamf/obu:types",
+        "//iamf/obu/param_definitions:param_definition_base",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "probe",
     srcs = ["probe.cc"],
     hdrs = ["probe.h"],
