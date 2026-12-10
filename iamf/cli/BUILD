@@ -993,6 +993,23 @@ cc_library(
 )
 
 cc_library(
+    name = "resolved_position_data",
+    srcs = ["resolved_position_data.cc"],
+    hdrs = ["resolved_position_data.h"],
+    deps = [
+        "//iamf/common/utils:validation_utils",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:cartesian_position_data",
+        "//iamf/obu:polar_position_data",
+        "//iamf/obu:types",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+    ],
+)
+
+cc_library(
     name = "sample_processing_utils",
     srcs = ["sample_processing_utils.cc"],
     hdrs = ["sample_processing_utils.h"],

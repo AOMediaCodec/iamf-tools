@@ -972,6 +972,21 @@ cc_test(
 )
 
 cc_test(
+    name = "resolved_position_data_test",
+    size = "small",
+    srcs = ["resolved_position_data_test.cc"],
+    deps = [
+        "//iamf/cli:resolved_position_data",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:cartesian_position_data",
+        "//iamf/obu:polar_position_data",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "sample_processing_utils_benchmark",
     srcs = ["sample_processing_utils_benchmark.cc"],
     deps = [
