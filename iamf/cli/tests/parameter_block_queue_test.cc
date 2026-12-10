@@ -16,6 +16,7 @@
 #include <limits>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -48,6 +49,15 @@ void AddEntryOrFail(ParameterBlockQueue<T>& queue,
                                             std::move(data));
   ASSERT_THAT(entry, IsOk());
   ASSERT_THAT(queue.AddEntry(*std::move(entry)), IsOk());
+}
+
+void AppendEntryOrFail(std::vector<IntEntry>& entries,
+                       InternalTimestamp start_timestamp,
+                       InternalTimestamp end_timestamp, int data) {
+  absl::StatusOr<IntEntry> entry =
+      IntEntry::Create(start_timestamp, end_timestamp, data);
+  ASSERT_THAT(entry, IsOk());
+  entries.push_back(*std::move(entry));
 }
 
 template <typename T>
@@ -838,6 +848,88 @@ TEST(ParameterBlockQueue, HandlesExtremeTimestampBoundaries) {
   EXPECT_THAT(latest_after_eviction_at_max,
               Optional(EntryIs(kMinTimestamp, kMaxTimestamp, 99)));
   EXPECT_THAT(post_max_add, StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(AddEntries, AcceptsEmptyContiguousAndGappedBatches) {
+  ParameterBlockQueue<int> queue;
+  std::vector<IntEntry> first_batch;
+  AppendEntryOrFail(first_batch, 0, 10, 1);
+  AppendEntryOrFail(first_batch, 10, 20, 2);
+  AppendEntryOrFail(first_batch, 30, 40, 3);
+  std::vector<IntEntry> second_batch;
+  AppendEntryOrFail(second_batch, 40, 50, 4);
+  AppendEntryOrFail(second_batch, 50, 60, 5);
+
+  EXPECT_THAT(queue.AddEntries({}), IsOk());
+  EXPECT_TRUE(queue.Empty());
+  EXPECT_THAT(queue.AddEntries(std::move(first_batch)), IsOk());
+  EXPECT_THAT(queue.AddEntries(std::move(second_batch)), IsOk());
+
+  EXPECT_EQ(queue.Size(), 5u);
+  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 60),
+              IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(10, 20, 2),
+                                       EntryIs(30, 40, 3), EntryIs(40, 50, 4),
+                                       EntryIs(50, 60, 5))));
+}
+
+TEST(AddEntries, RejectsOverlappingAndIntraBatchOutOfOrderAtomically) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 10, 20, 2);
+  std::vector<IntEntry> overlaps_existing;
+  AppendEntryOrFail(overlaps_existing, 19, 25, 3);
+  AppendEntryOrFail(overlaps_existing, 25, 30, 4);
+  std::vector<IntEntry> intra_batch_overlap;
+  AppendEntryOrFail(intra_batch_overlap, 20, 30, 5);
+  AppendEntryOrFail(intra_batch_overlap, 29, 40, 6);
+
+  EXPECT_THAT(queue.AddEntries(std::move(overlaps_existing)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(queue.AddEntries(std::move(intra_batch_overlap)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(queue.Size(), 2u);
+  EXPECT_EQ(queue.FindActiveEntry(20), std::nullopt);
+
+  queue.EvictExpiredEntries(20);
+  ASSERT_TRUE(queue.Empty());
+  std::vector<IntEntry> overlaps_evicted;
+  AppendEntryOrFail(overlaps_evicted, 19, 25, 7);
+
+  EXPECT_THAT(queue.AddEntries(std::move(overlaps_evicted)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_TRUE(queue.Empty());
+}
+
+TEST(AddEntries, EnforcesBatchCapacityAtomically) {
+  constexpr InternalTimestamp kFillCount =
+      static_cast<InternalTimestamp>(kMaxParameterBlockQueueEntries) - 2;
+  ParameterBlockQueue<int> queue;
+  for (InternalTimestamp i = 0; i < kFillCount; ++i) {
+    AddEntryOrFail(queue, i, i + 1, static_cast<int>(i));
+  }
+  std::vector<IntEntry> overlapping_overflow_batch;
+  std::vector<IntEntry> overflow_batch;
+  for (InternalTimestamp i = 0; i < 3; ++i) {
+    AppendEntryOrFail(overlapping_overflow_batch, kFillCount - 1 + i,
+                      kFillCount + i, static_cast<int>(i));
+    AppendEntryOrFail(overflow_batch, kFillCount + i, kFillCount + 1 + i,
+                      static_cast<int>(i));
+  }
+  std::vector<IntEntry> exact_fit_batch;
+  for (InternalTimestamp i = 0; i < 2; ++i) {
+    AppendEntryOrFail(exact_fit_batch, kFillCount + i, kFillCount + 1 + i,
+                      static_cast<int>(i));
+  }
+
+  EXPECT_THAT(queue.AddEntries(std::move(overlapping_overflow_batch)),
+              StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_THAT(queue.AddEntries(std::move(overflow_batch)),
+              StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_EQ(queue.Size(), kMaxParameterBlockQueueEntries - 2);
+  EXPECT_EQ(queue.FindActiveEntry(kFillCount), std::nullopt);
+
+  EXPECT_THAT(queue.AddEntries(std::move(exact_fit_batch)), IsOk());
+  EXPECT_EQ(queue.Size(), kMaxParameterBlockQueueEntries);
 }
 
 }  // namespace

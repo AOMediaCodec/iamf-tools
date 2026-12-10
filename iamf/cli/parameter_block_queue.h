@@ -113,12 +113,8 @@ class ParameterBlockQueue {
    *         `kMaxParameterBlockQueueEntries` capacity.
    */
   absl::Status AddEntry(Entry entry) {
-    std::optional<InternalTimestamp> last_end_timestamp;
-    if (!entries_.empty()) {
-      last_end_timestamp = entries_.back().end_timestamp();
-    } else if (last_evicted_entry_.has_value()) {
-      last_end_timestamp = last_evicted_entry_->end_timestamp();
-    }
+    const std::optional<InternalTimestamp> last_end_timestamp =
+        GetLastEndTimestamp();
     if (last_end_timestamp.has_value() &&
         entry.start_timestamp() < *last_end_timestamp) {
       return absl::InvalidArgumentError(
@@ -134,6 +130,49 @@ class ParameterBlockQueue {
     }
 
     entries_.push_back(std::move(entry));
+    return absl::OkStatus();
+  }
+
+  /*!\brief Atomically appends validated timestamped entries to the queue.
+   *
+   * Entries must be chronologically ordered without overlap both relative to
+   * previously added entries (`entries[0].start_timestamp() >=
+   * last_entry.end_timestamp()`) and within `entries`
+   * (`entries[i].start_timestamp() >= entries[i - 1].end_timestamp()`), and
+   * the total queued count must not exceed `kMaxParameterBlockQueueEntries`.
+   * On any error, no entries are appended.
+   *
+   * \param entries Validated timestamped entries to append atomically.
+   * \return `absl::OkStatus()` on success, `absl::ResourceExhaustedError` if
+   *         appending `entries` would exceed `kMaxParameterBlockQueueEntries`,
+   *         or `absl::InvalidArgumentError` if any entry overlaps or precedes a
+   *         prior entry.
+   */
+  absl::Status AddEntries(std::vector<Entry> entries) {
+    const size_t remaining_capacity =
+        kMaxParameterBlockQueueEntries - entries_.size();
+    if (entries.size() > remaining_capacity) {
+      return absl::ResourceExhaustedError(
+          absl::StrCat("Adding ", entries.size(),
+                       " entries would exceed ParameterBlockQueue capacity (",
+                       kMaxParameterBlockQueueEntries,
+                       "; current size: ", entries_.size(), ")."));
+    }
+
+    std::optional<InternalTimestamp> last_end_timestamp = GetLastEndTimestamp();
+    for (const Entry& entry : entries) {
+      if (last_end_timestamp.has_value() &&
+          entry.start_timestamp() < *last_end_timestamp) {
+        return absl::InvalidArgumentError(
+            absl::StrCat("Entry start_timestamp (", entry.start_timestamp(),
+                         ") overlaps or precedes previous end_timestamp (",
+                         *last_end_timestamp, ")."));
+      }
+      last_end_timestamp = entry.end_timestamp();
+    }
+
+    entries_.insert(entries_.end(), std::make_move_iterator(entries.begin()),
+                    std::make_move_iterator(entries.end()));
     return absl::OkStatus();
   }
 
@@ -242,6 +281,16 @@ class ParameterBlockQueue {
 
  private:
   using ConstIterator = typename std::vector<Entry>::const_iterator;
+
+  std::optional<InternalTimestamp> GetLastEndTimestamp() const {
+    if (!entries_.empty()) {
+      return entries_.back().end_timestamp();
+    }
+    if (last_evicted_entry_.has_value()) {
+      return last_evicted_entry_->end_timestamp();
+    }
+    return std::nullopt;
+  }
 
   ConstIterator FindFirstEntryEndingAfter(InternalTimestamp timestamp) const {
     return std::upper_bound(
