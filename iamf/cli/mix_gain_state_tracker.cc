@@ -1,0 +1,148 @@
+/*
+ * Copyright (c) 2026, Alliance for Open Media. All rights reserved
+ *
+ * This source code is subject to the terms of the BSD 3-Clause Clear License
+ * and the Alliance for Open Media Patent License 1.0. If the BSD 3-Clause Clear
+ * License was not distributed with this source code in the LICENSE file, you
+ * can obtain it at www.aomedia.org/license/software-license/bsd-3-c-c. If the
+ * Alliance for Open Media Patent License 1.0 was not distributed with this
+ * source code in the PATENTS file, you can obtain it at
+ * www.aomedia.org/license/patent.
+ */
+
+#include "iamf/cli/mix_gain_state_tracker.h"
+
+#include <cstddef>
+#include <limits>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "iamf/cli/parameter_block_queue.h"
+#include "iamf/cli/parameter_block_with_data.h"
+#include "iamf/common/q_format_or_floating_point.h"
+#include "iamf/common/utils/validation_utils.h"
+#include "iamf/obu/animated_parameter_data.h"
+#include "iamf/obu/mix_gain_parameter_data.h"
+#include "iamf/obu/param_definitions/mix_gain_param_definition.h"
+#include "iamf/obu/param_definitions/param_definition_base.h"
+#include "iamf/obu/parameter_block.h"
+#include "iamf/obu/types.h"
+
+namespace iamf_tools {
+namespace {
+
+using MixGainEntry = ParameterBlockQueue<MixGainParameterData>::Entry;
+
+absl::Status ValidateMixGainParameterData(const MixGainParameterData& data) {
+  if (data.GetAnimationType() == AnimationType::kInterLinear ||
+      data.GetAnimationType() == AnimationType::kInterBezier) {
+    return absl::UnimplementedError(absl::StrCat(
+        "Unsupported mix gain animation type: ",
+        static_cast<DecodedUleb128>(data.GetAnimationType()), "."));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status ValidateBlockHeader(const ParameterBlockWithData& block,
+                                 DecodedUleb128 expected_parameter_id) {
+  ABSL_RETURN_IF_ERROR(
+      ValidateNotNull(block.obu, "ParameterBlockWithData.obu"));
+  ABSL_RETURN_IF_ERROR(ValidateEqual(block.obu->parameter_id_,
+                                     expected_parameter_id, "parameter_id"));
+  ABSL_RETURN_IF_ERROR(ValidateEqual(
+      block.obu->GetParamDefinitionType(),
+      ParamDefinition::kParameterDefinitionMixGain, "param_definition_type"));
+  if (block.start_timestamp >= block.end_timestamp) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Parameter block start_timestamp (", block.start_timestamp,
+                     ") must be strictly less than end_timestamp (",
+                     block.end_timestamp, ")."));
+  }
+  const InternalTimestamp block_duration =
+      static_cast<InternalTimestamp>(block.obu->GetDuration());
+  if (block.start_timestamp >
+      std::numeric_limits<InternalTimestamp>::max() - block_duration) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "Parameter block end timestamp overflows InternalTimestamp (start=",
+        block.start_timestamp, ", duration=", block_duration, ")."));
+  }
+  ABSL_RETURN_IF_ERROR(ValidateEqual(block.start_timestamp + block_duration,
+                                     block.end_timestamp,
+                                     "block end_timestamp"));
+  return ValidateContainerSizeEqual(
+      "subblocks_", block.obu->subblocks_,
+      static_cast<size_t>(block.obu->GetNumSubblocks()));
+}
+
+absl::Status ValidateSubblocks(const ParameterBlockObu& obu) {
+  for (const auto& subblock : obu.subblocks_) {
+    ABSL_RETURN_IF_ERROR(ValidateNotNull(subblock, "subblock parameter data"));
+    // `GetParamDefinitionType()` verified this OBU holds mix gain subblocks,
+    // allowing a `static_cast` without requiring RTTI.
+    const auto* mix_gain_data =
+        static_cast<const MixGainParameterData*>(subblock.get());
+    ABSL_RETURN_IF_ERROR(ValidateMixGainParameterData(*mix_gain_data));
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+MixGainStateTracker MixGainStateTracker::Make(
+    const MixGainParamDefinition& param_definition) {
+  return MixGainStateTracker(param_definition.GetParameterId(),
+                             param_definition.default_mix_gain_);
+}
+
+MixGainStateTracker::MixGainStateTracker(
+    DecodedUleb128 parameter_id, QFormatOrFloatingPoint default_mix_gain)
+    : parameter_id_(parameter_id), default_mix_gain_(default_mix_gain) {}
+
+absl::Status MixGainStateTracker::AddBlock(
+    const ParameterBlockWithData& block) {
+  ABSL_RETURN_IF_ERROR(ValidateBlockHeader(block, parameter_id_));
+  ABSL_RETURN_IF_ERROR(ValidateSubblocks(*block.obu));
+
+  // All subblocks were validated above and are contiguous with positive
+  // durations, so the first `AddEntry()` checks monotonicity atomically before
+  // any queue mutation and `ParameterBlockQueue::AddEntry` enforces capacity.
+  const DecodedUleb128 num_subblocks = block.obu->GetNumSubblocks();
+  InternalTimestamp cursor = block.start_timestamp;
+  for (DecodedUleb128 i = 0; i < num_subblocks; ++i) {
+    ABSL_ASSIGN_OR_RETURN(const DecodedUleb128 subblock_duration,
+                          block.obu->GetSubblockDuration(static_cast<int>(i)));
+    const InternalTimestamp subblock_end =
+        cursor + static_cast<InternalTimestamp>(subblock_duration);
+    // `GetParamDefinitionType()` verified this OBU holds mix gain subblocks,
+    // allowing a `static_cast` without requiring RTTI.
+    const auto* mix_gain_data = static_cast<const MixGainParameterData*>(
+        block.obu->subblocks_[i].get());
+    ABSL_ASSIGN_OR_RETURN(
+        MixGainEntry entry,
+        MixGainEntry::Create(cursor, subblock_end, *mix_gain_data));
+    ABSL_RETURN_IF_ERROR(queue_.AddEntry(std::move(entry)));
+    cursor = subblock_end;
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<MixGainStateTracker::MixGainSegment>>
+MixGainStateTracker::GetSegmentsStartingIn(
+    InternalTimestamp /*start_timestamp*/,
+    InternalTimestamp /*end_timestamp*/) const {
+  // Implemented in a follow-up CL.
+  static_cast<void>(default_mix_gain_);
+  static_cast<void>(advanced_to_timestamp_);
+  return absl::UnimplementedError(
+      "GetSegmentsStartingIn is not yet implemented.");
+}
+
+void MixGainStateTracker::AdvanceTo(InternalTimestamp /*cutoff_timestamp*/) {
+  // Implemented in a follow-up CL.
+}
+
+}  // namespace iamf_tools

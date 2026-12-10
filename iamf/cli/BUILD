@@ -571,16 +571,23 @@ cc_library(
 
 cc_library(
     name = "mix_gain_state_tracker",
+    srcs = ["mix_gain_state_tracker.cc"],
     hdrs = ["mix_gain_state_tracker.h"],
     deps = [
         ":parameter_block_queue",
         ":parameter_block_with_data",
         "//iamf/common:q_format_or_floating_point",
+        "//iamf/common/utils:validation_utils",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:parameter_block",
         "//iamf/obu:parameter_data",
         "//iamf/obu:types",
         "//iamf/obu/param_definitions:mix_gain_param_definition",
+        "//iamf/obu/param_definitions:param_definition_base",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
     ],
 )
 

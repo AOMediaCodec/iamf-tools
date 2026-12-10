@@ -72,9 +72,10 @@ class MixGainStateTracker {
    * subblock in the same block, a queued entry, or the latest evicted entry),
    * or `default_mix_gain_` at stream start or after a gap.
    *
-   * Validation and queue capacity checks run completely before mutating
-   * internal state; if this method returns an error, no subblocks from `block`
-   * are added.
+   * Validation and chronological ordering checks run completely before
+   * mutating internal state; if `absl::ResourceExhaustedError` is returned on a
+   * multi-subblock block, earlier subblocks from `block` may already have been
+   * enqueued.
    *
    * \param block Parameter block and its `[start_timestamp, end_timestamp)`
    *        coverage interval.

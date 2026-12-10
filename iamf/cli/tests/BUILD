@@ -554,6 +554,31 @@ cc_test(
 )
 
 cc_test(
+    name = "mix_gain_state_tracker_test",
+    size = "small",
+    srcs = ["mix_gain_state_tracker_test.cc"],
+    deps = [
+        "//iamf/cli:mix_gain_state_tracker",
+        "//iamf/cli:parameter_block_with_data",
+        "//iamf/common:q_format_or_floating_point",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:obu_header",
+        "//iamf/obu:parameter_block",
+        "//iamf/obu:parameter_data",
+        "//iamf/obu:types",
+        "//iamf/obu/param_definitions:demixing_param_definition",
+        "//iamf/obu/param_definitions:mix_gain_param_definition",
+        "//iamf/obu/param_definitions:param_definition_base",
+        "//iamf/obu/param_definitions:subblock_schedule",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/types:span",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "obu_processor_test",
     srcs = ["obu_processor_test.cc"],
     deps = [
