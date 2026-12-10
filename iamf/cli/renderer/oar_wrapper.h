@@ -210,7 +210,8 @@ class OarWrapper {
    *
    * Supports `AnimationType::kStep` and `AnimationType::kLinear`. Callers must
    * resolve inter-subblock animation types (`AnimationType::kInterLinear`)
-   * before calling this method.
+   * before calling this method. All objects in `polar_positions` must share the
+   * same animation type.
    *
    * \param audio_element_id ID of audio element to be updated.
    * \param duration Duration in samples for which metadata is valid.
@@ -222,18 +223,25 @@ class OarWrapper {
       uint32_t audio_element_id, uint32_t duration,
       absl::Span<const PolarPosition> polar_positions);
 
-  /*!\brief Updates Cartesian object positions of an audio element from
-   *        parameter data.
+  /*!\brief Updates Cartesian object positions of audio element from resolved
+   *        positions.
    *
-   * \param audio_element_id ID of the audio element to be updated.
-   * \param duration Duration in samples for which this metadata is valid.
-   * \param cartesian_position_data Parameter data defining the animated
-   *        Cartesian object positions for this subblock.
-   * \return `absl::OkStatus()` on success. A specific status on failure.
+   * Supports `AnimationType::kStep`, `AnimationType::kLinear`, and
+   * `AnimationType::kBezier`. Callers must resolve inter-subblock animation
+   * types (`AnimationType::kInterLinear` and `AnimationType::kInterBezier`)
+   * before calling this method. All objects in `cartesian_positions` must share
+   * the same animation type.
+   *
+   * \param audio_element_id ID of audio element to be updated.
+   * \param duration Duration in samples for which metadata is valid.
+   * \param bit_depth Bit depth of Cartesian coordinates (`k8Bit` or `k16Bit`).
+   * \param cartesian_positions Resolved Cartesian positions, one per object in
+   *        audio element.
+   * \return `absl::OkStatus()` on success. Specific status on failure.
    */
   absl::Status UpdateCartesianObjectPositions(
-      uint32_t audio_element_id, uint32_t duration,
-      const CartesianPositionData& cartesian_position_data);
+      uint32_t audio_element_id, uint32_t duration, CartesianBitDepth bit_depth,
+      absl::Span<const CartesianPosition> cartesian_positions);
 
   /*!\brief Updates the IAMF down-mix mode of an audio element.
    *

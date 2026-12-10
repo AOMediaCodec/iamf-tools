@@ -623,25 +623,75 @@ absl::StatusOr<roar_animated_polar_t> CreateAnimatedPolarPosition(
   }
 }
 
-roar_animated_cartesian_t CreateAnimatedCartesianPosition(
-    const CartesianPosition& position, CartesianBitDepth bit_depth) {
-  roar_animated_cartesian_t animated_cartesian = {};
-  animated_cartesian.animation_type = ck_roar_animation_type_step;
+float NormalizeCartesianCoord(int16_t value, CartesianBitDepth bit_depth) {
   if (bit_depth == CartesianBitDepth::k8Bit) {
-    animated_cartesian.x.start =
-        NormalizeCart8(static_cast<int8_t>(*position.x.start_point_value()));
-    animated_cartesian.y.start =
-        NormalizeCart8(static_cast<int8_t>(*position.y.start_point_value()));
-    animated_cartesian.z.start =
-        NormalizeCart8(static_cast<int8_t>(*position.z.start_point_value()));
-  } else {
-    animated_cartesian.x.start =
-        NormalizeCart16(*position.x.start_point_value());
-    animated_cartesian.y.start =
-        NormalizeCart16(*position.y.start_point_value());
-    animated_cartesian.z.start =
-        NormalizeCart16(*position.z.start_point_value());
+    return NormalizeCart8(static_cast<int8_t>(value));
   }
+  return NormalizeCart16(value);
+}
+
+roar_animated_data_float32_t ConvertAnimatedCartesianAxis(
+    const AnimatedParameterData<int16_t>& axis, CartesianBitDepth bit_depth) {
+  roar_animated_data_float32_t result = {};
+  if (axis.start_point_value().has_value()) {
+    result.start =
+        NormalizeCartesianCoord(*axis.start_point_value(), bit_depth);
+  }
+  if (axis.end_point_value().has_value()) {
+    result.end = NormalizeCartesianCoord(*axis.end_point_value(), bit_depth);
+  }
+  if (axis.control_point_value().has_value()) {
+    result.control =
+        NormalizeCartesianCoord(*axis.control_point_value(), bit_depth);
+  }
+  if (axis.control_point_relative_time().has_value()) {
+    result.control_relative_time =
+        Q0_8ToFloat(*axis.control_point_relative_time());
+  }
+  return result;
+}
+
+absl::StatusOr<roar_animated_cartesian_t> CreateAnimatedCartesianPosition(
+    const CartesianPosition& position, CartesianBitDepth bit_depth) {
+  if (bit_depth != CartesianBitDepth::k8Bit &&
+      bit_depth != CartesianBitDepth::k16Bit) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "Invalid Cartesian bit depth= ", static_cast<int>(bit_depth)));
+  }
+
+  const AnimationType animation_type = position.x.animation_type();
+  ABSL_RETURN_IF_ERROR(ValidateEqual(position.y.animation_type(),
+                                     animation_type, "y animation_type"));
+  ABSL_RETURN_IF_ERROR(ValidateEqual(position.z.animation_type(),
+                                     animation_type, "z animation_type"));
+
+  if (bit_depth == CartesianBitDepth::k8Bit) {
+    ABSL_RETURN_IF_ERROR(position.x.ValidateRange(-128, 127, "x"));
+    ABSL_RETURN_IF_ERROR(position.y.ValidateRange(-128, 127, "y"));
+    ABSL_RETURN_IF_ERROR(position.z.ValidateRange(-128, 127, "z"));
+  }
+
+  roar_animated_cartesian_t animated_cartesian = {};
+  switch (animation_type) {
+    case AnimationType::kStep:
+      animated_cartesian.animation_type = ck_roar_animation_type_step;
+      break;
+    case AnimationType::kLinear:
+      animated_cartesian.animation_type = ck_roar_animation_type_linear;
+      break;
+    case AnimationType::kBezier:
+      animated_cartesian.animation_type = ck_roar_animation_type_bezier;
+      break;
+    case AnimationType::kInterLinear:
+    case AnimationType::kInterBezier:
+    default:
+      return absl::InvalidArgumentError(absl::StrCat(
+          "Unsupported Cartesian animation type= ", animation_type));
+  }
+
+  animated_cartesian.x = ConvertAnimatedCartesianAxis(position.x, bit_depth);
+  animated_cartesian.y = ConvertAnimatedCartesianAxis(position.y, bit_depth);
+  animated_cartesian.z = ConvertAnimatedCartesianAxis(position.z, bit_depth);
   return animated_cartesian;
 }
 
@@ -666,6 +716,9 @@ absl::StatusOr<roar_metadata_t> CreateAnimatedPolarPositionsMetadata(
   metadata.object_positions.num_objects =
       static_cast<uint32_t>(polar_positions.size());
   for (size_t i = 0; i < polar_positions.size(); ++i) {
+    ABSL_RETURN_IF_ERROR(ValidateEqual(
+        polar_positions[i].azimuth.animation_type(),
+        polar_positions[0].azimuth.animation_type(), "object animation_type"));
     ABSL_ASSIGN_OR_RETURN(metadata.object_positions.animated_polar_positions[i],
                           CreateAnimatedPolarPosition(polar_positions[i]));
   }
@@ -674,31 +727,32 @@ absl::StatusOr<roar_metadata_t> CreateAnimatedPolarPositionsMetadata(
 
 absl::StatusOr<roar_metadata_t> CreateAnimatedCartesianPositionsMetadata(
     uint32_t expected_num_objects, uint32_t duration,
-    const CartesianPositionData& cart_data) {
-  // TODO(b/516667116): Support more than just step animation for object
-  // positions.
-  if (cart_data.animation_type() != AnimationType::kStep) {
-    return absl::UnimplementedError(absl::StrCat("Unsupported animation type= ",
-                                                 cart_data.animation_type()));
+    CartesianBitDepth bit_depth,
+    absl::Span<const CartesianPosition> cartesian_positions) {
+  if (cartesian_positions.size() > OarWrapper::kMaxNumObjects) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Too many Cartesian objects: ", cartesian_positions.size(),
+                     " > ", OarWrapper::kMaxNumObjects));
   }
+  ABSL_RETURN_IF_ERROR(ValidateEqual(cartesian_positions.size(),
+                                     static_cast<size_t>(expected_num_objects),
+                                     "num_objects"));
 
   roar_metadata_t metadata = {};
   metadata.type = ck_roar_metadata_object_positions;
-  RETURN_IF_NOT_OK(StaticCastIfInRange<uint32_t, int>("duration", duration,
-                                                      metadata.duration));
+  ABSL_RETURN_IF_ERROR((StaticCastIfInRange<uint32_t, int>("duration", duration,
+                                                           metadata.duration)));
   metadata.object_positions.param_type = ck_roar_param_animated;
   metadata.object_positions.position_type = ck_roar_cartesian;
-  metadata.object_positions.num_objects = cart_data.is_dual() ? 2 : 1;
-  RETURN_IF_NOT_OK(ValidateEqual(expected_num_objects,
-                                 metadata.object_positions.num_objects,
-                                 "num_objects"));
-  metadata.object_positions.animated_cartesian_positions[0] =
-      CreateAnimatedCartesianPosition(cart_data.first_position(),
-                                      cart_data.bit_depth());
-  if (cart_data.is_dual()) {
-    metadata.object_positions.animated_cartesian_positions[1] =
-        CreateAnimatedCartesianPosition(*cart_data.second_position(),
-                                        cart_data.bit_depth());
+  metadata.object_positions.num_objects =
+      static_cast<uint32_t>(cartesian_positions.size());
+  for (size_t i = 0; i < cartesian_positions.size(); ++i) {
+    ABSL_RETURN_IF_ERROR(ValidateEqual(
+        cartesian_positions[i].x.animation_type(),
+        cartesian_positions[0].x.animation_type(), "object animation_type"));
+    ABSL_ASSIGN_OR_RETURN(
+        metadata.object_positions.animated_cartesian_positions[i],
+        CreateAnimatedCartesianPosition(cartesian_positions[i], bit_depth));
   }
   return metadata;
 }
@@ -979,24 +1033,19 @@ absl::Status OarWrapper::UpdatePolarObjectPositions(
 }
 
 absl::Status OarWrapper::UpdateCartesianObjectPositions(
-    uint32_t audio_element_id, uint32_t duration,
-    const CartesianPositionData& cartesian_position_data) {
-  const auto num_objects =
-      LookupInMap(id_to_num_objects_, audio_element_id,
-                  "Number of objects for audio element ID");
-  if (!num_objects.ok()) {
-    return num_objects.status();
-  }
+    uint32_t audio_element_id, uint32_t duration, CartesianBitDepth bit_depth,
+    absl::Span<const CartesianPosition> cartesian_positions) {
+  ABSL_ASSIGN_OR_RETURN(const uint32_t num_objects,
+                        LookupInMap(id_to_num_objects_, audio_element_id,
+                                    "Number of objects for audio element ID"));
 
-  const absl::StatusOr<roar_metadata_t> metadata =
-      CreateAnimatedCartesianPositionsMetadata(*num_objects, duration,
-                                               cartesian_position_data);
-  if (!metadata.ok()) {
-    return metadata.status();
-  }
+  ABSL_ASSIGN_OR_RETURN(
+      const roar_metadata_t metadata,
+      CreateAnimatedCartesianPositionsMetadata(num_objects, duration, bit_depth,
+                                               cartesian_positions));
 
-  const auto update_metadata_result = roar_update_audio_element_metadata(
-      oar_->roar.get(), audio_element_id, &*metadata);
+  const int update_metadata_result = roar_update_audio_element_metadata(
+      oar_->roar.get(), audio_element_id, &metadata);
   if (update_metadata_result != kOarSuccess) {
     return absl::InvalidArgumentError(absl::StrCat(
         "Failed to update object positions for audio element ID= ",

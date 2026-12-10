@@ -35,6 +35,7 @@
 #include "iamf/obu/ambisonics_config.h"
 #include "iamf/obu/animated_parameter_data.h"
 #include "iamf/obu/audio_element.h"
+#include "iamf/obu/cartesian_position_data.h"
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/decoder_config/lpcm_decoder_config.h"
 #include "iamf/obu/demixing_info_parameter_data.h"
@@ -983,6 +984,88 @@ TEST_F(OarLayoutRendererTest, RenderRendersObjectWithStepParameterBlock) {
   constexpr size_t kLastSample = kCommonNumSamplesPerFrame - 1;
   EXPECT_GT(valid_rendered_samples_[0][kLastSample],
             valid_rendered_samples_[1][kLastSample]);
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderRendersSingleObjectWithCartesianStepParameterBlock) {
+  CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/1);
+  id_to_labeled_frame_[kAudioElementId].label_to_samples[kObjectChannel0] =
+      std::vector<InternalSampleType>(kCommonNumSamplesPerFrame, 1.0);
+  Cart8ParamDefinition cart8_def(MakeOneSubblockParamDefinitionBaseArgs(
+      kPositionParameterId, kCommonSampleRate, kCommonNumSamplesPerFrame));
+  cart8_def.default_x_ = 127;
+  id_to_rendering_config_[kAudioElementId]
+      .rendering_config_param_definitions.push_back(
+          RenderingConfigParamDefinition::Create(cart8_def, {}));
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  auto parameter_block = ParameterBlockObu::CreateMode0(ObuHeader(), cart8_def);
+  ASSERT_NE(parameter_block, nullptr);
+  auto subblock = CartesianPositionData::Create(
+      AnimationType::kStep, CartesianBitDepth::k8Bit,
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeStep(-127),
+          .y = AnimatedParameterData<int16_t>::MakeStep(0),
+          .z = AnimatedParameterData<int16_t>::MakeStep(0),
+      });
+  ASSERT_THAT(subblock, IsOk());
+  parameter_block->subblocks_.clear();
+  parameter_block->subblocks_.push_back(
+      std::make_unique<CartesianPositionData>(*subblock));
+  parameter_blocks_.push_back(
+      ParameterBlockWithData{.obu = std::move(parameter_block),
+                             .start_timestamp = 0,
+                             .end_timestamp = kCommonNumSamplesPerFrame});
+  id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+
+  constexpr size_t kLastSample = kCommonNumSamplesPerFrame - 1;
+  EXPECT_GT(valid_rendered_samples_[0][kLastSample],
+            valid_rendered_samples_[1][kLastSample]);
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderRendersDualObjectsWithCartesianStepParameterBlock) {
+  CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/2);
+  id_to_labeled_frame_[kAudioElementId].label_to_samples[kObjectChannel1] =
+      std::vector<InternalSampleType>(kCommonNumSamplesPerFrame, 1.0);
+  DualCart8ParamDefinition dual_cart8_def(
+      MakeOneSubblockParamDefinitionBaseArgs(
+          kPositionParameterId, kCommonSampleRate, kCommonNumSamplesPerFrame));
+  dual_cart8_def.default_first_x_ = 127;
+  dual_cart8_def.default_second_x_ = -128;
+  id_to_rendering_config_[kAudioElementId]
+      .rendering_config_param_definitions.push_back(
+          RenderingConfigParamDefinition::Create(dual_cart8_def, {}));
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  auto parameter_block =
+      ParameterBlockObu::CreateMode0(ObuHeader(), dual_cart8_def);
+  ASSERT_NE(parameter_block, nullptr);
+  auto subblock = CartesianPositionData::CreateDual(
+      AnimationType::kStep, CartesianBitDepth::k8Bit,
+      CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(-127)},
+      CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(127)});
+  ASSERT_THAT(subblock, IsOk());
+  parameter_block->subblocks_.clear();
+  parameter_block->subblocks_.push_back(
+      std::make_unique<CartesianPositionData>(*subblock));
+  parameter_blocks_.push_back(
+      ParameterBlockWithData{.obu = std::move(parameter_block),
+                             .start_timestamp = 0,
+                             .end_timestamp = kCommonNumSamplesPerFrame});
+  id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+
+  constexpr size_t kLastSample = kCommonNumSamplesPerFrame - 1;
+  EXPECT_GT(valid_rendered_samples_[1][kLastSample],
+            valid_rendered_samples_[0][kLastSample]);
 }
 
 TEST_F(OarLayoutRendererTest, RenderFailsWhenPositionParameterSubblockIsNull) {

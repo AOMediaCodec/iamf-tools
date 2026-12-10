@@ -528,10 +528,18 @@ absl::Status MaybeUpdateObjectPositionsForOar(
           audio_element_id, duration,
           absl::MakeConstSpan(positions).first(num_positions)));
     } else {
-      RETURN_IF_NOT_OK(oar.UpdateCartesianObjectPositions(
-          audio_element_id, duration,
-          *static_cast<const CartesianPositionData*>(
-              parameter_block_obu.subblocks_[i].get())));
+      // TODO(b/593523977): Temporary unpacking until PositionStateTracker lands
+      // and supplies resolved Cartesian positions directly.
+      const auto& cartesian_data = *static_cast<const CartesianPositionData*>(
+          parameter_block_obu.subblocks_[i].get());
+      const std::array<CartesianPosition, 2> positions = {
+          cartesian_data.first_position(),
+          cartesian_data.second_position().value_or(CartesianPosition{}),
+      };
+      const size_t num_positions = cartesian_data.is_dual() ? 2 : 1;
+      ABSL_RETURN_IF_ERROR(oar.UpdateCartesianObjectPositions(
+          audio_element_id, duration, cartesian_data.bit_depth(),
+          absl::MakeConstSpan(positions).first(num_positions)));
     }
   }
 

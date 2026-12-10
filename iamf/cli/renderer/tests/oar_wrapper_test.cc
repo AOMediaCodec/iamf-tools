@@ -991,67 +991,170 @@ TEST(UpdatePolarObjectPositions,
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-TEST(UpdateCartesianObjectPositions,
-     RendersAnimatedStepSingleCartesianObjectPositions) {
+TEST(UpdatePolarObjectPositions,
+     RejectsMismatchedAnimationTypesAcrossDualObjects) {
   auto wrapper =
       OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
                          kNumSamplesPerFrame, kOutputMixGainId);
   ASSERT_NE(wrapper, nullptr);
-  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
-  auto cart8_data = CartesianPositionData::Create(
-      AnimationType::kStep, CartesianBitDepth::k8Bit,
-      CartesianPosition{
-          .x = AnimatedParameterData<int16_t>::MakeStep(-127),
-          .y = AnimatedParameterData<int16_t>::MakeStep(0),
-          .z = AnimatedParameterData<int16_t>::MakeStep(0),
-      });
-  ASSERT_THAT(cart8_data, IsOk());
-  auto cart16_data = CartesianPositionData::Create(
-      AnimationType::kStep, CartesianBitDepth::k16Bit,
-      CartesianPosition{
-          .x = AnimatedParameterData<int16_t>::MakeStep(32767),
-          .y = AnimatedParameterData<int16_t>::MakeStep(0),
-          .z = AnimatedParameterData<int16_t>::MakeStep(0),
-      });
-  ASSERT_THAT(cart16_data, IsOk());
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 2), IsOk());
+  const std::array<PolarPosition, 2> mismatched_objects = {
+      PolarPosition{
+          .azimuth = AnimatedParameterData<int16_t>::MakeStep(90),
+          .elevation = AnimatedParameterData<int8_t>::MakeStep(0),
+          .distance = AnimatedParameterData<uint8_t>::MakeStep(127),
+      },
+      PolarPosition{
+          .azimuth = AnimatedParameterData<int16_t>::MakeLinear(-90, 90),
+          .elevation = AnimatedParameterData<int8_t>::MakeLinear(0, 0),
+          .distance = AnimatedParameterData<uint8_t>::MakeLinear(127, 127),
+      },
+  };
+
+  EXPECT_THAT(wrapper->UpdatePolarObjectPositions(
+                  kAudioElementId, kNumSamplesPerFrame,
+                  absl::MakeConstSpan(mismatched_objects)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RendersAnimatedStepSingleCartesianObjectPositions) {
   std::vector<float> input_buffer(kNumSamplesPerFrame, 1.0f);
-  std::vector<float> cart8_output(kNumSamplesPerFrame * kStereoChannels, 0.0f);
-  std::vector<float> cart16_output(kNumSamplesPerFrame * kStereoChannels, 0.0f);
+  auto render_step = [&](CartesianBitDepth bit_depth,
+                         const CartesianPosition& position) {
+    std::vector<float> output(kNumSamplesPerFrame * kStereoChannels, 0.0f);
+    auto wrapper =
+        OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                           kNumSamplesPerFrame, kOutputMixGainId);
+    EXPECT_NE(wrapper, nullptr);
+    if (wrapper == nullptr) {
+      return output;
+    }
+    EXPECT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+    EXPECT_THAT(wrapper->AddInput(kAudioElementId,
+                                  absl::MakeConstSpan(input_buffer), 1),
+                IsOk());
+    EXPECT_THAT(
+        wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame,
+                                      0.0f, kNoMixGainParameterData),
+        IsOk());
+    EXPECT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
+                                             kNoMixGainParameterData),
+                IsOk());
+    EXPECT_THAT(wrapper->UpdateCartesianObjectPositions(
+                    kAudioElementId, kNumSamplesPerFrame, bit_depth,
+                    absl::MakeConstSpan(&position, 1)),
+                IsOk());
+    EXPECT_THAT(wrapper->Render(absl::MakeSpan(output)), IsOk());
+    return output;
+  };
+  const CartesianPosition cart8_left{
+      .x = AnimatedParameterData<int16_t>::MakeStep(-127),
+      .y = AnimatedParameterData<int16_t>::MakeStep(0),
+      .z = AnimatedParameterData<int16_t>::MakeStep(0),
+  };
+  const CartesianPosition cart16_left{
+      .x = AnimatedParameterData<int16_t>::MakeStep(-32767),
+      .y = AnimatedParameterData<int16_t>::MakeStep(0),
+      .z = AnimatedParameterData<int16_t>::MakeStep(0),
+  };
+  const CartesianPosition cart16_right{
+      .x = AnimatedParameterData<int16_t>::MakeStep(32767),
+      .y = AnimatedParameterData<int16_t>::MakeStep(0),
+      .z = AnimatedParameterData<int16_t>::MakeStep(0),
+  };
 
-  ASSERT_THAT(
-      wrapper->AddInput(kAudioElementId, absl::MakeConstSpan(input_buffer), 1),
-      IsOk());
-  ASSERT_THAT(
-      wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame, 0.0f,
-                                    kNoMixGainParameterData),
-      IsOk());
-  ASSERT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
-                                           kNoMixGainParameterData),
-              IsOk());
-  ASSERT_THAT(wrapper->UpdateCartesianObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *cart8_data),
-              IsOk());
-  ASSERT_THAT(wrapper->Render(absl::MakeSpan(cart8_output)), IsOk());
-
-  ASSERT_THAT(
-      wrapper->AddInput(kAudioElementId, absl::MakeConstSpan(input_buffer), 1),
-      IsOk());
-  ASSERT_THAT(
-      wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame, 0.0f,
-                                    kNoMixGainParameterData),
-      IsOk());
-  ASSERT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
-                                           kNoMixGainParameterData),
-              IsOk());
-  ASSERT_THAT(wrapper->UpdateCartesianObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *cart16_data),
-              IsOk());
-  ASSERT_THAT(wrapper->Render(absl::MakeSpan(cart16_output)), IsOk());
+  const std::vector<float> cart8_left_output =
+      render_step(CartesianBitDepth::k8Bit, cart8_left);
+  const std::vector<float> cart16_left_output =
+      render_step(CartesianBitDepth::k16Bit, cart16_left);
+  const std::vector<float> cart16_right_output =
+      render_step(CartesianBitDepth::k16Bit, cart16_right);
 
   constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
   constexpr size_t kLastRightSample = 2 * kNumSamplesPerFrame - 1;
-  EXPECT_GT(cart8_output[kLastLeftSample], cart8_output[kLastRightSample]);
-  EXPECT_GT(cart16_output[kLastRightSample], cart16_output[kLastLeftSample]);
+  constexpr float kTolerance = 1e-4f;
+  EXPECT_GT(cart8_left_output[kLastLeftSample],
+            cart8_left_output[kLastRightSample]);
+  EXPECT_GT(cart16_right_output[kLastRightSample],
+            cart16_right_output[kLastLeftSample]);
+  EXPECT_NEAR(cart8_left_output[kLastLeftSample],
+              cart16_left_output[kLastLeftSample], kTolerance);
+  EXPECT_NEAR(cart8_left_output[kLastRightSample],
+              cart16_left_output[kLastRightSample], kTolerance);
+}
+
+TEST(UpdateCartesianObjectPositions, RendersCartesianYAndZAxesIn5_1_2Layout) {
+  constexpr uint32_t kNum5_1_2Channels = 8;
+  // ROAR 5.1.2 planar channel order: L, R, C, LFE, Ls, Rs, Ltf, Rtf.
+  constexpr size_t kCenterChannel = 2;
+  constexpr size_t kLeftSurroundChannel = 4;
+  constexpr size_t kLeftTopFrontChannel = 6;
+  const Layout layout_5_1_2 = {
+      .layout_type = Layout::LayoutType::kLayoutTypeLoudspeakersSsConvention,
+      .specific_layout = LoudspeakersSsConventionLayout{
+          .sound_system = LoudspeakersSsConventionLayout::kSoundSystemC_2_5_0}};
+  std::vector<float> input_buffer(kNumSamplesPerFrame, 1.0f);
+  auto render_position = [&](const CartesianPosition& position) {
+    std::vector<float> output(kNumSamplesPerFrame * kNum5_1_2Channels, 0.0f);
+    auto wrapper =
+        OarWrapper::Create(layout_5_1_2, kSampleRate, kNum5_1_2Channels,
+                           kNumSamplesPerFrame, kOutputMixGainId);
+    EXPECT_NE(wrapper, nullptr);
+    if (wrapper == nullptr) {
+      return output;
+    }
+    EXPECT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+    EXPECT_THAT(wrapper->AddInput(kAudioElementId,
+                                  absl::MakeConstSpan(input_buffer), 1),
+                IsOk());
+    EXPECT_THAT(
+        wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame,
+                                      0.0f, kNoMixGainParameterData),
+        IsOk());
+    EXPECT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
+                                             kNoMixGainParameterData),
+                IsOk());
+    EXPECT_THAT(
+        wrapper->UpdateCartesianObjectPositions(
+            kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k8Bit,
+            absl::MakeConstSpan(&position, 1)),
+        IsOk());
+    EXPECT_THAT(wrapper->Render(absl::MakeSpan(output)), IsOk());
+    return output;
+  };
+  const CartesianPosition front{
+      .x = AnimatedParameterData<int16_t>::MakeStep(0),
+      .y = AnimatedParameterData<int16_t>::MakeStep(127),
+      .z = AnimatedParameterData<int16_t>::MakeStep(0),
+  };
+  const CartesianPosition back{
+      .x = AnimatedParameterData<int16_t>::MakeStep(0),
+      .y = AnimatedParameterData<int16_t>::MakeStep(-127),
+      .z = AnimatedParameterData<int16_t>::MakeStep(0),
+  };
+  const CartesianPosition elevated_front{
+      .x = AnimatedParameterData<int16_t>::MakeStep(0),
+      .y = AnimatedParameterData<int16_t>::MakeStep(127),
+      .z = AnimatedParameterData<int16_t>::MakeStep(127),
+  };
+
+  const std::vector<float> front_output = render_position(front);
+  const std::vector<float> back_output = render_position(back);
+  const std::vector<float> elevated_front_output =
+      render_position(elevated_front);
+
+  auto last_sample = [](const std::vector<float>& output, size_t channel) {
+    return output[channel * kNumSamplesPerFrame + kNumSamplesPerFrame - 1];
+  };
+  EXPECT_GT(last_sample(front_output, kCenterChannel),
+            last_sample(front_output, kLeftSurroundChannel));
+  EXPECT_GT(last_sample(back_output, kLeftSurroundChannel),
+            last_sample(back_output, kCenterChannel));
+  EXPECT_GT(last_sample(elevated_front_output, kLeftTopFrontChannel),
+            last_sample(front_output, kLeftTopFrontChannel));
+  EXPECT_GT(last_sample(front_output, kCenterChannel),
+            last_sample(front_output, kLeftTopFrontChannel));
 }
 
 TEST(UpdateCartesianObjectPositions,
@@ -1061,16 +1164,14 @@ TEST(UpdateCartesianObjectPositions,
                          kNumSamplesPerFrame, kOutputMixGainId);
   ASSERT_NE(wrapper, nullptr);
   ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 2), IsOk());
-  auto dual_cart8_data = CartesianPositionData::CreateDual(
-      AnimationType::kStep, CartesianBitDepth::k8Bit,
+  const std::array<CartesianPosition, 2> dual_cart8 = {
       CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(-128)},
-      CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(127)});
-  ASSERT_THAT(dual_cart8_data, IsOk());
-  auto dual_cart16_data = CartesianPositionData::CreateDual(
-      AnimationType::kStep, CartesianBitDepth::k16Bit,
+      CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(127)},
+  };
+  const std::array<CartesianPosition, 2> dual_cart16 = {
       CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(-32768)},
-      CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(32767)});
-  ASSERT_THAT(dual_cart16_data, IsOk());
+      CartesianPosition{.x = AnimatedParameterData<int16_t>::MakeStep(32767)},
+  };
   std::vector<float> first_object_input(2 * kNumSamplesPerFrame, 0.0f);
   std::fill_n(first_object_input.begin(), kNumSamplesPerFrame, 1.0f);
   std::vector<float> second_object_input(2 * kNumSamplesPerFrame, 0.0f);
@@ -1092,7 +1193,8 @@ TEST(UpdateCartesianObjectPositions,
                                            kNoMixGainParameterData),
               IsOk());
   ASSERT_THAT(wrapper->UpdateCartesianObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *dual_cart8_data),
+                  kAudioElementId, kNumSamplesPerFrame,
+                  CartesianBitDepth::k8Bit, absl::MakeConstSpan(dual_cart8)),
               IsOk());
   ASSERT_THAT(wrapper->Render(absl::MakeSpan(first_object_output)), IsOk());
 
@@ -1107,7 +1209,8 @@ TEST(UpdateCartesianObjectPositions,
                                            kNoMixGainParameterData),
               IsOk());
   ASSERT_THAT(wrapper->UpdateCartesianObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *dual_cart16_data),
+                  kAudioElementId, kNumSamplesPerFrame,
+                  CartesianBitDepth::k16Bit, absl::MakeConstSpan(dual_cart16)),
               IsOk());
   ASSERT_THAT(wrapper->Render(absl::MakeSpan(second_object_output)), IsOk());
 
@@ -1126,21 +1229,372 @@ TEST(UpdateCartesianObjectPositions,
                          kNumSamplesPerFrame, kOutputMixGainId);
   ASSERT_NE(wrapper, nullptr);
   ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
-  auto single_cart8_data = CartesianPositionData::Create(
-      AnimationType::kStep, CartesianBitDepth::k8Bit, CartesianPosition{});
-  ASSERT_THAT(single_cart8_data, IsOk());
-  auto dual_cart8_data = CartesianPositionData::CreateDual(
-      AnimationType::kStep, CartesianBitDepth::k8Bit, CartesianPosition{},
-      CartesianPosition{});
-  ASSERT_THAT(dual_cart8_data, IsOk());
+  const std::array<CartesianPosition, 1> single_position = {
+      CartesianPosition{}};
+  const std::array<CartesianPosition, 2> two_positions = {CartesianPosition{},
+                                                          CartesianPosition{}};
+  const std::vector<CartesianPosition> too_many_positions(
+      OarWrapper::kMaxNumObjects + 1);
 
   EXPECT_THAT(
       wrapper->UpdateCartesianObjectPositions(
-          kNonExistentAudioElementId, kNumSamplesPerFrame, *single_cart8_data),
-      Not(IsOk()));
+          kNonExistentAudioElementId, kNumSamplesPerFrame,
+          CartesianBitDepth::k8Bit, absl::MakeConstSpan(single_position)),
+      StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k8Bit,
+          absl::Span<const CartesianPosition>{}),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k16Bit,
+          absl::MakeConstSpan(two_positions)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k8Bit,
+          absl::MakeConstSpan(too_many_positions)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RendersResolvedLinearSingleCartesianObjectPositions) {
+  constexpr size_t kNumFrames = 3;
+  constexpr uint32_t kTotalDuration = kNumFrames * kNumSamplesPerFrame;
+  std::vector<float> input_buffer(kNumSamplesPerFrame, 1.0f);
+  auto render_linear = [&](CartesianBitDepth bit_depth,
+                           const CartesianPosition& position)
+      -> std::array<std::vector<float>, kNumFrames> {
+    std::array<std::vector<float>, kNumFrames> outputs;
+    auto wrapper =
+        OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                           kNumSamplesPerFrame, kOutputMixGainId);
+    EXPECT_NE(wrapper, nullptr);
+    if (wrapper == nullptr) {
+      return outputs;
+    }
+    EXPECT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+    EXPECT_THAT(wrapper->UpdateCartesianObjectPositions(
+                    kAudioElementId, kTotalDuration, bit_depth,
+                    absl::MakeConstSpan(&position, 1)),
+                IsOk());
+    for (size_t frame = 0; frame < kNumFrames; ++frame) {
+      outputs[frame].assign(kNumSamplesPerFrame * kStereoChannels, 0.0f);
+      EXPECT_THAT(wrapper->AddInput(kAudioElementId,
+                                    absl::MakeConstSpan(input_buffer), 1),
+                  IsOk());
+      EXPECT_THAT(
+          wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame,
+                                        0.0f, kNoMixGainParameterData),
+          IsOk());
+      EXPECT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
+                                               kNoMixGainParameterData),
+                  IsOk());
+      EXPECT_THAT(wrapper->Render(absl::MakeSpan(outputs[frame])), IsOk());
+    }
+    return outputs;
+  };
+
+  const CartesianPosition cart8_left_to_right{
+      .x = AnimatedParameterData<int16_t>::MakeLinear(-127, 127),
+      .y = AnimatedParameterData<int16_t>::MakeLinear(127, 127),
+      .z = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
+  };
+  const CartesianPosition cart16_right_to_left{
+      .x = AnimatedParameterData<int16_t>::MakeLinear(32767, -32768),
+      .y = AnimatedParameterData<int16_t>::MakeLinear(32767, 32767),
+      .z = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
+  };
+
+  const auto cart8_outputs =
+      render_linear(CartesianBitDepth::k8Bit, cart8_left_to_right);
+  const auto cart16_outputs =
+      render_linear(CartesianBitDepth::k16Bit, cart16_right_to_left);
+
+  constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
+  constexpr size_t kLastRightSample = 2 * kNumSamplesPerFrame - 1;
+  EXPECT_GT(cart8_outputs[0][kLastLeftSample],
+            cart8_outputs[0][kLastRightSample]);
+  EXPECT_GT(cart8_outputs[2][kLastRightSample],
+            cart8_outputs[2][kLastLeftSample]);
+  EXPECT_GT(cart16_outputs[0][kLastRightSample],
+            cart16_outputs[0][kLastLeftSample]);
+  EXPECT_GT(cart16_outputs[2][kLastLeftSample],
+            cart16_outputs[2][kLastRightSample]);
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RendersResolvedBezierSingleCartesianObjectPositions) {
+  constexpr size_t kNumFrames = 4;
+  constexpr uint32_t kTotalDuration = kNumFrames * kNumSamplesPerFrame;
+  std::vector<float> input_buffer(kNumSamplesPerFrame, 1.0f);
+  auto render_bezier = [&](CartesianBitDepth bit_depth,
+                           const CartesianPosition& position)
+      -> std::array<std::vector<float>, kNumFrames> {
+    std::array<std::vector<float>, kNumFrames> outputs;
+    auto wrapper =
+        OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                           kNumSamplesPerFrame, kOutputMixGainId);
+    EXPECT_NE(wrapper, nullptr);
+    if (wrapper == nullptr) {
+      return outputs;
+    }
+    EXPECT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+    EXPECT_THAT(wrapper->UpdateCartesianObjectPositions(
+                    kAudioElementId, kTotalDuration, bit_depth,
+                    absl::MakeConstSpan(&position, 1)),
+                IsOk());
+    for (size_t frame = 0; frame < kNumFrames; ++frame) {
+      outputs[frame].assign(kNumSamplesPerFrame * kStereoChannels, 0.0f);
+      EXPECT_THAT(wrapper->AddInput(kAudioElementId,
+                                    absl::MakeConstSpan(input_buffer), 1),
+                  IsOk());
+      EXPECT_THAT(
+          wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame,
+                                        0.0f, kNoMixGainParameterData),
+          IsOk());
+      EXPECT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
+                                               kNoMixGainParameterData),
+                  IsOk());
+      EXPECT_THAT(wrapper->Render(absl::MakeSpan(outputs[frame])), IsOk());
+    }
+    return outputs;
+  };
+
+  // Start and end at center (x = 0) with control point pulling left (-127) and
+  // early control_point_relative_time (64/256 = 0.25) so frame 1 (t = 0.25)
+  // pans further left than frame 3 (t = 0.75).
+  const CartesianPosition cart8_bezier_early_left{
+      .x = AnimatedParameterData<int16_t>::MakeBezier(0, 0, -127, 64),
+      .y = AnimatedParameterData<int16_t>::MakeBezier(127, 127, 127, 128),
+      .z = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 192),
+  };
+  // Start and end at center (x = 0) with control point pulling right (+32767)
+  // and late control_point_relative_time (192/256 = 0.75) so frame 3 (t = 0.75)
+  // pans further right than frame 1 (t = 0.25).
+  const CartesianPosition cart16_bezier_late_right{
+      .x = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 32767, 192),
+      .y = AnimatedParameterData<int16_t>::MakeBezier(32767, 32767, 32767, 128),
+      .z = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 64),
+  };
+
+  const auto cart8_outputs =
+      render_bezier(CartesianBitDepth::k8Bit, cart8_bezier_early_left);
+  const auto cart16_outputs =
+      render_bezier(CartesianBitDepth::k16Bit, cart16_bezier_late_right);
+
+  constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
+  constexpr size_t kLastRightSample = 2 * kNumSamplesPerFrame - 1;
+  constexpr float kTolerance = 1e-4f;
+  // 8-bit: starts centered, curves left with stronger left bias at frame 1 than
+  // frame 3.
+  EXPECT_NEAR(cart8_outputs[0][kLastLeftSample],
+              cart8_outputs[0][kLastRightSample], kTolerance);
+  EXPECT_GT(cart8_outputs[2][kLastLeftSample],
+            cart8_outputs[2][kLastRightSample]);
+  EXPECT_GT(
+      cart8_outputs[1][kLastLeftSample] - cart8_outputs[1][kLastRightSample],
+      cart8_outputs[3][kLastLeftSample] - cart8_outputs[3][kLastRightSample]);
+  // 16-bit: starts centered, curves right with stronger right bias at frame 3
+  // than frame 1.
+  EXPECT_NEAR(cart16_outputs[0][kLastLeftSample],
+              cart16_outputs[0][kLastRightSample], kTolerance);
+  EXPECT_GT(cart16_outputs[2][kLastRightSample],
+            cart16_outputs[2][kLastLeftSample]);
+  EXPECT_GT(
+      cart16_outputs[3][kLastRightSample] - cart16_outputs[3][kLastLeftSample],
+      cart16_outputs[1][kLastRightSample] - cart16_outputs[1][kLastLeftSample]);
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RendersResolvedBezierDualCartesianObjectPositions) {
+  const std::array<CartesianPosition, 2> dual_bezier = {
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeBezier(0, 0, -127, 128),
+          .y = AnimatedParameterData<int16_t>::MakeBezier(127, 127, 127, 128),
+          .z = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 128),
+      },
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 127, 128),
+          .y = AnimatedParameterData<int16_t>::MakeBezier(127, 127, 127, 128),
+          .z = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 128),
+      },
+  };
+  constexpr size_t kNumFrames = 2;
+  constexpr uint32_t kTotalDuration = kNumFrames * kNumSamplesPerFrame;
+  std::vector<float> first_object_input(2 * kNumSamplesPerFrame, 0.0f);
+  std::fill_n(first_object_input.begin(), kNumSamplesPerFrame, 1.0f);
+  std::vector<float> second_object_input(2 * kNumSamplesPerFrame, 0.0f);
+  std::fill_n(second_object_input.begin() + kNumSamplesPerFrame,
+              kNumSamplesPerFrame, 1.0f);
+  auto render_dual = [&](absl::Span<const float> input)
+      -> std::array<std::vector<float>, kNumFrames> {
+    std::array<std::vector<float>, kNumFrames> outputs;
+    auto wrapper =
+        OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                           kNumSamplesPerFrame, kOutputMixGainId);
+    EXPECT_NE(wrapper, nullptr);
+    if (wrapper == nullptr) {
+      return outputs;
+    }
+    EXPECT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 2), IsOk());
+    EXPECT_THAT(wrapper->UpdateCartesianObjectPositions(
+                    kAudioElementId, kTotalDuration, CartesianBitDepth::k8Bit,
+                    absl::MakeConstSpan(dual_bezier)),
+                IsOk());
+    for (size_t frame = 0; frame < kNumFrames; ++frame) {
+      outputs[frame].assign(kNumSamplesPerFrame * kStereoChannels, 0.0f);
+      EXPECT_THAT(wrapper->AddInput(kAudioElementId, input, 2), IsOk());
+      EXPECT_THAT(
+          wrapper->UpdateElementMixGain(kAudioElementId, kNumSamplesPerFrame,
+                                        0.0f, kNoMixGainParameterData),
+          IsOk());
+      EXPECT_THAT(wrapper->UpdateOutputMixGain(kNumSamplesPerFrame, 0.0f,
+                                               kNoMixGainParameterData),
+                  IsOk());
+      EXPECT_THAT(wrapper->Render(absl::MakeSpan(outputs[frame])), IsOk());
+    }
+    return outputs;
+  };
+
+  const auto first_outputs =
+      render_dual(absl::MakeConstSpan(first_object_input));
+  const auto second_outputs =
+      render_dual(absl::MakeConstSpan(second_object_input));
+
+  constexpr size_t kLastLeftSample = kNumSamplesPerFrame - 1;
+  constexpr size_t kLastRightSample = 2 * kNumSamplesPerFrame - 1;
+  // Frame 1 evaluates at t = 0.5: first object curves left, second right.
+  EXPECT_GT(first_outputs[1][kLastLeftSample],
+            first_outputs[1][kLastRightSample]);
+  EXPECT_GT(second_outputs[1][kLastRightSample],
+            second_outputs[1][kLastLeftSample]);
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RejectsUnsupportedCartesianAnimationTypes) {
+  auto wrapper =
+      OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                         kNumSamplesPerFrame, kOutputMixGainId);
+  ASSERT_NE(wrapper, nullptr);
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+  const std::array<CartesianPosition, 1> inter_linear_position = {
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeInterLinear(10),
+          .y = AnimatedParameterData<int16_t>::MakeInterLinear(20),
+          .z = AnimatedParameterData<int16_t>::MakeInterLinear(30),
+      }};
+  const std::array<CartesianPosition, 1> inter_bezier_position = {
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeInterBezier(10, 5, 128),
+          .y = AnimatedParameterData<int16_t>::MakeInterBezier(20, 10, 128),
+          .z = AnimatedParameterData<int16_t>::MakeInterBezier(30, 15, 128),
+      }};
+
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k8Bit,
+          absl::MakeConstSpan(inter_linear_position)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k16Bit,
+          absl::MakeConstSpan(inter_bezier_position)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RejectsMismatchedAxisAnimationTypesInCartesianPosition) {
+  auto wrapper =
+      OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                         kNumSamplesPerFrame, kOutputMixGainId);
+  ASSERT_NE(wrapper, nullptr);
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+  const std::array<CartesianPosition, 1> mismatched_y = {CartesianPosition{
+      .x = AnimatedParameterData<int16_t>::MakeStep(0),
+      .y = AnimatedParameterData<int16_t>::MakeLinear(0, 10),
+      .z = AnimatedParameterData<int16_t>::MakeStep(0),
+  }};
+  const std::array<CartesianPosition, 1> mismatched_z = {CartesianPosition{
+      .x = AnimatedParameterData<int16_t>::MakeLinear(0, 10),
+      .y = AnimatedParameterData<int16_t>::MakeLinear(0, 10),
+      .z = AnimatedParameterData<int16_t>::MakeBezier(0, 10, 5, 128),
+  }};
+
   EXPECT_THAT(wrapper->UpdateCartesianObjectPositions(
-                  kAudioElementId, kNumSamplesPerFrame, *dual_cart8_data),
-              Not(IsOk()));
+                  kAudioElementId, kNumSamplesPerFrame,
+                  CartesianBitDepth::k8Bit, absl::MakeConstSpan(mismatched_y)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(wrapper->UpdateCartesianObjectPositions(
+                  kAudioElementId, kNumSamplesPerFrame,
+                  CartesianBitDepth::k16Bit, absl::MakeConstSpan(mismatched_z)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RejectsMismatchedAnimationTypesAcrossDualObjects) {
+  auto wrapper =
+      OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                         kNumSamplesPerFrame, kOutputMixGainId);
+  ASSERT_NE(wrapper, nullptr);
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 2), IsOk());
+  const std::array<CartesianPosition, 2> mismatched_objects = {
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeStep(0),
+          .y = AnimatedParameterData<int16_t>::MakeStep(0),
+          .z = AnimatedParameterData<int16_t>::MakeStep(0),
+      },
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeLinear(0, 10),
+          .y = AnimatedParameterData<int16_t>::MakeLinear(0, 10),
+          .z = AnimatedParameterData<int16_t>::MakeLinear(0, 10),
+      },
+  };
+
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k8Bit,
+          absl::MakeConstSpan(mismatched_objects)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(UpdateCartesianObjectPositions,
+     RejectsInvalidBitDepthOrOutOfRange8BitCoordinates) {
+  auto wrapper =
+      OarWrapper::Create(GetStereoLayout(), kSampleRate, kStereoChannels,
+                         kNumSamplesPerFrame, kOutputMixGainId);
+  ASSERT_NE(wrapper, nullptr);
+  ASSERT_THAT(AddObjectBasedElement(*wrapper, kAudioElementId, 1), IsOk());
+  const std::array<CartesianPosition, 1> valid_position = {CartesianPosition{}};
+  const std::array<CartesianPosition, 1> out_of_range_8bit_end = {
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeLinear(0, 128),
+          .y = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
+          .z = AnimatedParameterData<int16_t>::MakeLinear(0, 0),
+      }};
+  const std::array<CartesianPosition, 1> out_of_range_8bit_control = {
+      CartesianPosition{
+          .x = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 128),
+          .y = AnimatedParameterData<int16_t>::MakeBezier(0, 0, -129, 128),
+          .z = AnimatedParameterData<int16_t>::MakeBezier(0, 0, 0, 128),
+      }};
+
+  EXPECT_THAT(wrapper->UpdateCartesianObjectPositions(
+                  kAudioElementId, kNumSamplesPerFrame,
+                  static_cast<CartesianBitDepth>(24),
+                  absl::MakeConstSpan(valid_position)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k8Bit,
+          absl::MakeConstSpan(out_of_range_8bit_end)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      wrapper->UpdateCartesianObjectPositions(
+          kAudioElementId, kNumSamplesPerFrame, CartesianBitDepth::k8Bit,
+          absl::MakeConstSpan(out_of_range_8bit_control)),
+      StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 // ---- Down mix mode related ----
