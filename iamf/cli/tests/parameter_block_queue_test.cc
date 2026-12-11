@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
@@ -58,6 +59,21 @@ void AppendEntryOrFail(std::vector<IntEntry>& entries,
       IntEntry::Create(start_timestamp, end_timestamp, data);
   ASSERT_THAT(entry, IsOk());
   entries.push_back(*std::move(entry));
+}
+
+template <typename T>
+absl::StatusOr<std::vector<typename ParameterBlockQueue<T>::Entry>>
+CollectEntriesOverlappingWindow(const ParameterBlockQueue<T>& queue,
+                                InternalTimestamp start_timestamp,
+                                InternalTimestamp end_timestamp) {
+  std::vector<typename ParameterBlockQueue<T>::Entry> entries;
+  ABSL_RETURN_IF_ERROR(queue.ForEachEntryOverlappingWindow(
+      start_timestamp, end_timestamp,
+      [&](const typename ParameterBlockQueue<T>::Entry& entry) {
+        entries.push_back(entry);
+        return absl::OkStatus();
+      }));
+  return entries;
 }
 
 template <typename T>
@@ -403,7 +419,7 @@ TEST(AddEntry, AcceptsNewEntriesAfterFullEvictionFreesCapacity) {
   EXPECT_THAT(queue.FindLatestEntryEndingAtOrBefore(kMaxEntries),
               Optional(EntryIs(kMaxEntries - 1, kMaxEntries,
                                static_cast<int>(kMaxEntries - 1))));
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, kMaxEntries + 25),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 0, kMaxEntries + 25),
               IsOkAndHolds(ElementsAre(
                   EntryIs(kMaxEntries, kMaxEntries + 10, -1),
                   EntryIs(kMaxEntries + 10, kMaxEntries + 20, -2))));
@@ -463,37 +479,55 @@ TEST(FindActiveEntry, ReturnsMatchingEntryAcrossMultipleEntries) {
   EXPECT_THAT(queue.FindActiveEntry(39), Optional(EntryIs(30, 40, 3)));
 }
 
-TEST(FindEntriesOverlappingWindow, RejectsEmptyInterval) {
-  const ParameterBlockQueue<int> queue;
+TEST(ForEachEntryOverlappingWindow,
+     RejectsEmptyIntervalWithoutInvokingVisitor) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 30, 1);
+  int visited_count = 0;
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(10, 10),
-              StatusIs(absl::StatusCode::kInvalidArgument));
+  const absl::Status status = queue.ForEachEntryOverlappingWindow(
+      10, 10, [&](const ParameterBlockQueue<int>::Entry&) {
+        ++visited_count;
+        return absl::OkStatus();
+      });
+
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(visited_count, 0);
 }
 
-TEST(FindEntriesOverlappingWindow, RejectsInvertedInterval) {
-  const ParameterBlockQueue<int> queue;
+TEST(ForEachEntryOverlappingWindow,
+     RejectsInvertedIntervalWithoutInvokingVisitor) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 30, 1);
+  int visited_count = 0;
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(20, 10),
-              StatusIs(absl::StatusCode::kInvalidArgument));
+  const absl::Status status = queue.ForEachEntryOverlappingWindow(
+      20, 10, [&](const ParameterBlockQueue<int>::Entry&) {
+        ++visited_count;
+        return absl::OkStatus();
+      });
+
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_EQ(visited_count, 0);
 }
 
-TEST(FindEntriesOverlappingWindow, ReturnsEmptyVectorForEmptyQueue) {
+TEST(ForEachEntryOverlappingWindow, VisitsNoEntriesForEmptyQueue) {
   const ParameterBlockQueue<int> queue;
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 10),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 0, 10),
               IsOkAndHolds(IsEmpty()));
 }
 
-TEST(FindEntriesOverlappingWindow, ReturnsSingleSpanningEntryForSubrangeQuery) {
+TEST(ForEachEntryOverlappingWindow, VisitsSingleSpanningEntryForSubrangeQuery) {
   ParameterBlockQueue<int> queue;
   AddEntryOrFail(queue, 0, 100, 7);
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(20, 40),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 20, 40),
               IsOkAndHolds(ElementsAre(EntryIs(0, 100, 7))));
 }
 
-TEST(FindEntriesOverlappingWindow,
-     ReturnsMultipleContiguousEntriesWithinWindow) {
+TEST(ForEachEntryOverlappingWindow,
+     VisitsMultipleContiguousEntriesWithinWindow) {
   ParameterBlockQueue<int> queue;
   AddEntryOrFail(queue, 0, 10, 1);
   AddEntryOrFail(queue, 10, 20, 2);
@@ -501,57 +535,77 @@ TEST(FindEntriesOverlappingWindow,
   AddEntryOrFail(queue, 30, 40, 4);
 
   EXPECT_THAT(
-      queue.FindEntriesOverlappingWindow(10, 30),
+      CollectEntriesOverlappingWindow(queue, 10, 30),
       IsOkAndHolds(ElementsAre(EntryIs(10, 20, 2), EntryIs(20, 30, 3))));
 }
 
-TEST(FindEntriesOverlappingWindow,
+TEST(ForEachEntryOverlappingWindow,
      IncludesPartiallyOverlappingStartAndEndEntries) {
   ParameterBlockQueue<int> queue;
   AddEntryOrFail(queue, 0, 10, 1);
   AddEntryOrFail(queue, 10, 20, 2);
   AddEntryOrFail(queue, 20, 30, 3);
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(5, 25),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 5, 25),
               IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(10, 20, 2),
                                        EntryIs(20, 30, 3))));
 }
 
-TEST(FindEntriesOverlappingWindow, ExcludesEntriesStrictlyAfterQueryEnd) {
+TEST(ForEachEntryOverlappingWindow, ExcludesEntriesStrictlyAfterQueryEnd) {
   ParameterBlockQueue<int> queue;
   AddEntryOrFail(queue, 0, 10, 1);
   AddEntryOrFail(queue, 10, 20, 2);
   AddEntryOrFail(queue, 25, 35, 3);
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(5, 15),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 5, 15),
               IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(10, 20, 2))));
 }
 
-TEST(FindEntriesOverlappingWindow, ReturnsEntriesOnBothSidesOfGap) {
+TEST(ForEachEntryOverlappingWindow, VisitsEntriesOnBothSidesOfGap) {
   ParameterBlockQueue<int> queue;
   AddEntryOrFail(queue, 0, 10, 1);
   AddEntryOrFail(queue, 20, 30, 2);
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(5, 25),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 5, 25),
               IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(20, 30, 2))));
 }
 
-TEST(FindEntriesOverlappingWindow,
-     ReturnsEmptyVectorForQueryInGapOrOutsideRange) {
+TEST(ForEachEntryOverlappingWindow,
+     VisitsNoEntriesForQueryInGapOrOutsideRange) {
   ParameterBlockQueue<int> queue;
   AddEntryOrFail(queue, 10, 20, 1);
   AddEntryOrFail(queue, 30, 40, 2);
 
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 5),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 0, 5),
               IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 10),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 0, 10),
               IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(20, 30),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 20, 30),
               IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(22, 28),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 22, 28),
               IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(40, 50),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 40, 50),
               IsOkAndHolds(IsEmpty()));
+}
+
+TEST(ForEachEntryOverlappingWindow, PropagatesVisitorErrorAndStopsIteration) {
+  ParameterBlockQueue<int> queue;
+  AddEntryOrFail(queue, 0, 10, 1);
+  AddEntryOrFail(queue, 10, 20, 2);
+  AddEntryOrFail(queue, 20, 30, 3);
+  std::vector<int> visited_values;
+
+  const absl::Status status = queue.ForEachEntryOverlappingWindow(
+      0, 30, [&](const IntEntry& entry) -> absl::Status {
+        visited_values.push_back(entry.data());
+        if (entry.data() == 2) {
+          return absl::AbortedError("stop");
+        }
+        return absl::OkStatus();
+      });
+
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kAborted));
+  EXPECT_THAT(visited_values, ElementsAre(1, 2));
 }
 
 TEST(AnyEntryAvailable, ReturnsFalseForEmptyQueue) {
@@ -813,7 +867,7 @@ TEST(ParameterBlockQueue, HandlesExtremeTimestampBoundaries) {
   const std::optional<IntEntry> active_at_max =
       queue.FindActiveEntry(kMaxTimestamp);
   const auto overlapping =
-      queue.FindEntriesOverlappingWindow(kMinTimestamp, kMaxTimestamp);
+      CollectEntriesOverlappingWindow(queue, kMinTimestamp, kMaxTimestamp);
   const std::optional<IntEntry> latest_before_eviction_at_min =
       queue.FindLatestEntryEndingAtOrBefore(kMinTimestamp);
   const std::optional<IntEntry> latest_before_eviction_before_max =
@@ -866,7 +920,7 @@ TEST(AddEntries, AcceptsEmptyContiguousAndGappedBatches) {
   EXPECT_THAT(queue.AddEntries(std::move(second_batch)), IsOk());
 
   EXPECT_EQ(queue.Size(), 5u);
-  EXPECT_THAT(queue.FindEntriesOverlappingWindow(0, 60),
+  EXPECT_THAT(CollectEntriesOverlappingWindow(queue, 0, 60),
               IsOkAndHolds(ElementsAre(EntryIs(0, 10, 1), EntryIs(10, 20, 2),
                                        EntryIs(30, 40, 3), EntryIs(40, 50, 4),
                                        EntryIs(50, 60, 5))));

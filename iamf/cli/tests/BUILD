@@ -780,6 +780,7 @@ cc_test(
         "//iamf/cli:parameter_block_queue",
         "//iamf/obu:types",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/status:statusor",
         "@googletest//:gtest_main",

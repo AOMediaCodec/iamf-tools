@@ -810,7 +810,9 @@ cc_library(
     hdrs = ["parameter_block_queue.h"],
     deps = [
         "//iamf/obu:types",
+        "@abseil-cpp//absl/functional:function_ref",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
     ],

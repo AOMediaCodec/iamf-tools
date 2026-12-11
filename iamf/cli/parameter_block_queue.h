@@ -20,7 +20,9 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "iamf/obu/types.h"
@@ -214,29 +216,34 @@ class ParameterBlockQueue {
     return *it;
   }
 
-  /*!\brief Finds all entries overlapping `[start_timestamp, end_timestamp)`.
+  /*!\brief Visits all entries overlapping `[start_timestamp, end_timestamp)`.
+   *
+   * Invokes `visitor` once per overlapping entry in chronological order without
+   * allocating or copying. Stops early and returns the error if `visitor`
+   * returns a non-OK status.
    *
    * \param start_timestamp Inclusive start of the query interval.
    * \param end_timestamp Exclusive end of the query interval.
-   * \return Chronologically ordered copies of all entries overlapping
-   *         `[start_timestamp, end_timestamp)` (empty if none overlap), or
-   *         `absl::InvalidArgumentError` if `start_timestamp >= end_timestamp`.
+   * \param visitor Callback invoked for each overlapping entry. Must not mutate
+   *        this queue.
+   * \return `absl::OkStatus()` on success, `absl::InvalidArgumentError` if
+   *         `start_timestamp >= end_timestamp`, or the first non-OK status
+   *         returned by `visitor`.
    */
-  absl::StatusOr<std::vector<Entry>> FindEntriesOverlappingWindow(
-      InternalTimestamp start_timestamp,
-      InternalTimestamp end_timestamp) const {
+  absl::Status ForEachEntryOverlappingWindow(
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+      absl::FunctionRef<absl::Status(const Entry&)> visitor) const {
     if (start_timestamp >= end_timestamp) {
       return absl::InvalidArgumentError(absl::StrCat(
           "Query start_timestamp (", start_timestamp,
           ") must be strictly less than end_timestamp (", end_timestamp, ")."));
     }
 
-    std::vector<Entry> overlapping_entries;
     for (ConstIterator it = FindFirstEntryEndingAfter(start_timestamp);
          it != entries_.end() && it->start_timestamp() < end_timestamp; ++it) {
-      overlapping_entries.push_back(*it);
+      ABSL_RETURN_IF_ERROR(visitor(*it));
     }
-    return overlapping_entries;
+    return absl::OkStatus();
   }
 
   /*!\brief Finds latest entry ending at or before `timestamp`.
