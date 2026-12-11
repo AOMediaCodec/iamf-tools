@@ -123,8 +123,8 @@ absl::Status GetAndApplyMixGain(
     uint32_t common_sample_rate,
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
         id_to_parameter_block,
-    const MixGainParamDefinition& mix_gain, int32_t num_channels,
-    std::vector<float>& linear_mix_gain_per_tick,
+    const MixGainParamDefinition& mix_gain, float linear_gain_offset,
+    int32_t num_channels, std::vector<float>& linear_mix_gain_per_tick,
     std::vector<std::vector<InternalSampleType>>& rendered_samples) {
   RETURN_IF_NOT_OK(ValidateContainerSizeEqual("rendered_samples",
                                               rendered_samples, num_channels));
@@ -137,6 +137,12 @@ absl::Status GetAndApplyMixGain(
   RETURN_IF_NOT_OK(GetParameterBlockLinearMixGainsPerTick(
       common_sample_rate, id_to_parameter_block, mix_gain,
       linear_mix_gain_per_tick));
+
+  if (linear_gain_offset != 1.0f) {
+    for (float& gain : linear_mix_gain_per_tick) {
+      gain *= linear_gain_offset;
+    }
+  }
 
   if (!linear_mix_gain_per_tick.empty()) {
     ABSL_LOG_FIRST_N(INFO, 6) << "First tick in this frame has gain: "
@@ -236,11 +242,12 @@ std::unique_ptr<DefaultLayoutRenderer> DefaultLayoutRenderer::Create(
 
   std::vector<DecodedUleb128> audio_element_ids;
   std::vector<MixGainParamDefinition> element_mix_gains;
-  CollectAudioElementIdsAndMixGains(sub_mix_audio_elements, audio_element_ids,
-                                    element_mix_gains);
+  std::vector<float> element_linear_gain_offsets;
+  CollectAudioElementMetadata(sub_mix_audio_elements, audio_element_ids,
+                              element_mix_gains, element_linear_gain_offsets);
   return absl::WrapUnique(new DefaultLayoutRenderer(
-      audio_element_ids, element_mix_gains, output_mix_gain,
-      std::move(renderers), num_channels, common_sample_rate,
+      audio_element_ids, element_mix_gains, element_linear_gain_offsets,
+      output_mix_gain, std::move(renderers), num_channels, common_sample_rate,
       common_num_samples_per_frame));
 }
 
@@ -261,11 +268,10 @@ absl::Status DefaultLayoutRenderer::PerElementOperation(
   RETURN_IF_NOT_OK(RenderLabeledFrameToLayout(
       labeled_frame, common_num_samples_per_frame_, *renderers_[index],
       rendered_audio_elements_[index]));
-  RETURN_IF_NOT_OK(GetAndApplyMixGain(common_sample_rate_,
-                                      id_to_parameter_block, element_mix_gain,
-                                      num_channels_, linear_mix_gain_per_tick_,
-                                      rendered_audio_elements_[index]));
-  return absl::OkStatus();
+  return GetAndApplyMixGain(
+      common_sample_rate_, id_to_parameter_block, element_mix_gain,
+      element_linear_gain_offsets_[index], num_channels_,
+      linear_mix_gain_per_tick_, rendered_audio_elements_[index]);
 }
 
 absl::Status DefaultLayoutRenderer::FinalizeOperation(
@@ -282,7 +288,8 @@ absl::Status DefaultLayoutRenderer::FinalizeOperation(
 
   RETURN_IF_NOT_OK(GetAndApplyMixGain(
       common_sample_rate_, id_to_parameter_block, output_mix_gain_,
-      num_channels_, linear_mix_gain_per_tick_, rendered_samples));
+      /*linear_gain_offset=*/1.0f, num_channels_, linear_mix_gain_per_tick_,
+      rendered_samples));
 
   // TODO(b/542068876): Clip audio sample values to [-1, 1] here.
 
@@ -297,11 +304,13 @@ absl::Status DefaultLayoutRenderer::FinalizeOperation(
 DefaultLayoutRenderer::DefaultLayoutRenderer(
     const std::vector<DecodedUleb128>& audio_element_ids,
     const std::vector<MixGainParamDefinition>& element_mix_gains,
+    const std::vector<float>& element_linear_gain_offsets,
     const MixGainParamDefinition& output_mix_gain,
     std::vector<std::unique_ptr<AudioElementRendererBase>> renderers,
     int32_t num_channels, uint32_t common_sample_rate,
     uint32_t common_num_samples_per_frame)
-    : LayoutRendererBase(audio_element_ids, element_mix_gains, output_mix_gain,
+    : LayoutRendererBase(audio_element_ids, element_mix_gains,
+                         element_linear_gain_offsets, output_mix_gain,
                          num_channels, common_sample_rate,
                          common_num_samples_per_frame),
       renderers_(std::move(renderers)),

@@ -561,11 +561,12 @@ std::unique_ptr<OarLayoutRenderer> OarLayoutRenderer::Create(
     return nullptr;
   }
 
-  // Collect audio element IDs and mix gains.
+  // Collect audio element IDs, mix gains, and linear gain offsets.
   std::vector<DecodedUleb128> audio_element_ids;
   std::vector<MixGainParamDefinition> element_mix_gains;
-  CollectAudioElementIdsAndMixGains(sub_mix_audio_elements, audio_element_ids,
-                                    element_mix_gains);
+  std::vector<float> element_linear_gain_offsets;
+  CollectAudioElementMetadata(sub_mix_audio_elements, audio_element_ids,
+                              element_mix_gains, element_linear_gain_offsets);
 
   std::unique_ptr<OarWrapper> oar = OarWrapper::Create(
       layout, common_sample_rate, num_channels, common_num_samples_per_frame,
@@ -647,9 +648,10 @@ std::unique_ptr<OarLayoutRenderer> OarLayoutRenderer::Create(
   }
 
   return absl::WrapUnique(new OarLayoutRenderer(
-      audio_element_ids, element_mix_gains, output_mix_gain, num_channels,
-      common_sample_rate, common_num_samples_per_frame,
-      audio_element_id_to_ordered_labels, audio_element_id_to_demixing_matrices,
+      audio_element_ids, element_mix_gains, element_linear_gain_offsets,
+      output_mix_gain, num_channels, common_sample_rate,
+      common_num_samples_per_frame, audio_element_id_to_ordered_labels,
+      audio_element_id_to_demixing_matrices,
       audio_element_id_to_demixing_param_definitions,
       audio_element_id_to_position_param_definitions, trimming_settings,
       std::move(oar)));
@@ -658,6 +660,7 @@ std::unique_ptr<OarLayoutRenderer> OarLayoutRenderer::Create(
 OarLayoutRenderer::OarLayoutRenderer(
     const std::vector<DecodedUleb128>& audio_element_ids,
     const std::vector<MixGainParamDefinition>& element_mix_gains,
+    const std::vector<float>& element_linear_gain_offsets,
     const MixGainParamDefinition& output_mix_gain, int32_t num_channels,
     uint32_t common_sample_rate, uint32_t common_num_samples_per_frame,
     const absl::flat_hash_map<DecodedUleb128, std::vector<ChannelLabel::Label>>&
@@ -669,7 +672,8 @@ OarLayoutRenderer::OarLayoutRenderer(
     const absl::flat_hash_map<DecodedUleb128, PositionParamVariant>&
         audio_element_id_to_position_param_definitions,
     const TrimmingSettings& trimming_settings, std::unique_ptr<OarWrapper> oar)
-    : LayoutRendererBase(audio_element_ids, element_mix_gains, output_mix_gain,
+    : LayoutRendererBase(audio_element_ids, element_mix_gains,
+                         element_linear_gain_offsets, output_mix_gain,
                          num_channels, common_sample_rate,
                          common_num_samples_per_frame),
       audio_element_id_to_ordered_labels_(audio_element_id_to_ordered_labels),
@@ -727,6 +731,13 @@ absl::Status OarLayoutRenderer::PerElementOperation(
   RETURN_IF_NOT_OK(PrepareOarInputBuffer(labeled_frame, *ordered_labels,
                                          *demixing_matrix, oar_input_buffer_,
                                          num_input_channels_to_oar));
+
+  const float linear_gain_offset = element_linear_gain_offsets_[index];
+  if (linear_gain_offset != 1.0f) {
+    for (OarWrapper::OarSampleType& sample : oar_input_buffer_) {
+      sample *= linear_gain_offset;
+    }
+  }
 
   const auto audio_element_id_uint32 = static_cast<uint32_t>(audio_element_id);
   RETURN_IF_NOT_OK(oar_->AddInput(audio_element_id_uint32,

@@ -76,6 +76,8 @@ class OarLayoutRenderer : public LayoutRendererBase {
    *
    * \param audio_element_ids Audio element IDs to render.
    * \param element_mix_gains Element mix gain parameter definitions.
+   * \param element_linear_gain_offsets Linear gain offsets for each audio
+   *        element.
    * \param output_mix_gain Output mix gain parameter definition.
    * \param num_channels Number of output channels.
    * \param common_sample_rate Common sample rate of input audio elements.
@@ -94,6 +96,7 @@ class OarLayoutRenderer : public LayoutRendererBase {
   OarLayoutRenderer(
       const std::vector<DecodedUleb128>& audio_element_ids,
       const std::vector<MixGainParamDefinition>& element_mix_gains,
+      const std::vector<float>& element_linear_gain_offsets,
       const MixGainParamDefinition& output_mix_gain, int32_t num_channels,
       uint32_t common_sample_rate, uint32_t common_num_samples_per_frame,
       const absl::flat_hash_map<DecodedUleb128,

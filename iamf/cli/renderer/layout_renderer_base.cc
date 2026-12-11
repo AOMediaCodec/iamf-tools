@@ -12,8 +12,10 @@
 
 #include "iamf/cli/renderer/layout_renderer_base.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
@@ -21,21 +23,46 @@
 #include "absl/types/span.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/parameter_block_with_data.h"
+#include "iamf/common/q_format_or_floating_point.h"
 #include "iamf/common/utils/macros.h"
 #include "iamf/common/utils/map_utils.h"
+#include "iamf/obu/element_gain_offset_config.h"
 #include "iamf/obu/mix_presentation.h"
 #include "iamf/obu/param_definitions/mix_gain_param_definition.h"
+#include "iamf/obu/rendering_config.h"
 #include "iamf/obu/types.h"
 
 namespace iamf_tools {
 
+namespace {
+
+float ComputeElementLinearGainOffset(
+    const std::optional<ElementGainOffsetConfig>& element_gain_offset_config) {
+  if (!element_gain_offset_config.has_value()) {
+    return 1.0f;
+  }
+  const std::optional<QFormatOrFloatingPoint> default_gain_offset =
+      element_gain_offset_config->GetDefaultElementGainOffset();
+  if (!default_gain_offset.has_value() || default_gain_offset->GetQ7_8() == 0) {
+    return 1.0f;
+  }
+  // Convert dB gain offset to linear amplitude multiplier (10^(dB / 20)).
+  return static_cast<float>(std::pow(
+      10.0,
+      static_cast<double>(default_gain_offset->GetFloatingPoint()) / 20.0));
+}
+
+}  // namespace
+
 LayoutRendererBase::LayoutRendererBase(
     const std::vector<DecodedUleb128>& audio_element_ids,
     const std::vector<MixGainParamDefinition>& element_mix_gains,
+    const std::vector<float>& element_linear_gain_offsets,
     const MixGainParamDefinition& output_mix_gain, int32_t num_channels,
     uint32_t common_sample_rate, uint32_t common_num_samples_per_frame)
     : audio_element_ids_(audio_element_ids),
       element_mix_gains_(element_mix_gains),
+      element_linear_gain_offsets_(element_linear_gain_offsets),
       output_mix_gain_(output_mix_gain),
       num_channels_(num_channels),
       common_sample_rate_(common_sample_rate),
@@ -68,15 +95,19 @@ absl::Status LayoutRendererBase::Render(
                            valid_rendered_samples);
 }
 
-void LayoutRendererBase::CollectAudioElementIdsAndMixGains(
+void LayoutRendererBase::CollectAudioElementMetadata(
     const std::vector<SubMixAudioElement>& sub_mix_audio_elements,
     std::vector<DecodedUleb128>& audio_element_ids,
-    std::vector<MixGainParamDefinition>& element_mix_gains) {
+    std::vector<MixGainParamDefinition>& element_mix_gains,
+    std::vector<float>& element_linear_gain_offsets) {
   audio_element_ids.reserve(sub_mix_audio_elements.size());
   element_mix_gains.reserve(sub_mix_audio_elements.size());
+  element_linear_gain_offsets.reserve(sub_mix_audio_elements.size());
   for (const auto& sub_mix_audio_element : sub_mix_audio_elements) {
     audio_element_ids.emplace_back(sub_mix_audio_element.audio_element_id);
     element_mix_gains.emplace_back(sub_mix_audio_element.element_mix_gain);
+    element_linear_gain_offsets.push_back(ComputeElementLinearGainOffset(
+        sub_mix_audio_element.rendering_config.element_gain_offset_config));
   }
 }
 

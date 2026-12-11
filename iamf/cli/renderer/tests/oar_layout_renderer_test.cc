@@ -32,6 +32,7 @@
 #include "iamf/cli/labeled_frame.h"
 #include "iamf/cli/obu_with_data_generator.h"
 #include "iamf/cli/parameter_block_with_data.h"
+#include "iamf/common/q_format_or_floating_point.h"
 #include "iamf/obu/ambisonics_config.h"
 #include "iamf/obu/animated_parameter_data.h"
 #include "iamf/obu/audio_element.h"
@@ -39,6 +40,8 @@
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/decoder_config/lpcm_decoder_config.h"
 #include "iamf/obu/demixing_info_parameter_data.h"
+#include "iamf/obu/element_gain_offset_config.h"
+#include "iamf/obu/mix_gain_parameter_data.h"
 #include "iamf/obu/mix_presentation.h"
 #include "iamf/obu/obu_header.h"
 #include "iamf/obu/param_definitions/cart8_param_definition.h"
@@ -57,7 +60,11 @@ namespace iamf_tools {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::AllOf;
+using ::testing::DoubleNear;
+using ::testing::Each;
 using ::testing::Not;
+using ::testing::SizeIs;
 using enum ChannelLabel::Label;
 
 constexpr uint32_t kAudioElementId = 100;
@@ -75,6 +82,12 @@ constexpr uint32_t kCommonSampleRate = 48000;
 constexpr uint32_t kCommonNumSamplesPerFrame = 64;
 constexpr uint8_t kBitDepth16 = 16;
 constexpr size_t kTwoChannelsForStereo = 2;
+constexpr int16_t kMinus6DbQ7_8 = -1536;
+constexpr int16_t kMinus12DbQ7_8 = -3072;
+constexpr int16_t kPlus6DbQ7_8 = 1536;
+constexpr double kLinearMinus6Db = 0.501187;
+constexpr double kLinearMinus12Db = 0.251189;
+constexpr double kGainTolerance = 1e-4;
 
 MixGainParamDefinition CreateMixGainParamDefinition(
     DecodedUleb128 parameter_id) {
@@ -139,6 +152,26 @@ class OarLayoutRendererTest : public ::testing::Test {
     // By default construct a 5.1 audio element.
     CreateScalableAudioElementForLayout(audio_element_id, kAudioSubstreamIds5_1,
                                         kLayoutConfig5_1);
+  }
+
+  void SetupStereoElementWithUnityInput(
+      DecodedUleb128 audio_element_id = kAudioElementId) {
+    const ScalableChannelLayoutConfig kStereoLayout = {
+        .channel_audio_layer_configs = {ChannelAudioLayerConfig{
+            .loudspeaker_layout = ChannelAudioLayerConfig::kLayoutStereo,
+            .output_gain_is_present_flag = false,
+            .recon_gain_is_present_flag = false,
+            .substream_count = 1,
+            .coupled_substream_count = 1,
+        }}};
+    CreateScalableAudioElementForLayout(
+        audio_element_id, kAudioSubstreamIdsStereo, kStereoLayout);
+    id_to_labeled_frame_[audio_element_id] =
+        CreateLabeledFrame(kCommonNumSamplesPerFrame);
+    id_to_labeled_frame_[audio_element_id].label_to_samples[kL2] =
+        std::vector<InternalSampleType>(kCommonNumSamplesPerFrame, 1.0);
+    id_to_labeled_frame_[audio_element_id].label_to_samples[kR2] =
+        std::vector<InternalSampleType>(kCommonNumSamplesPerFrame, 1.0);
   }
 
   void CreateSceneBasedAudioElement(DecodedUleb128 audio_element_id) {
@@ -1088,6 +1121,104 @@ TEST_F(OarLayoutRendererTest, RenderFailsWhenPositionParameterSubblockIsNull) {
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
+}
+
+TEST_F(OarLayoutRendererTest, AppliesElementGainOffsetValueTypePerElement) {
+  constexpr DecodedUleb128 kSecondAudioElementId = kAudioElementId + 1;
+  SetupStereoElementWithUnityInput(kAudioElementId);
+  SetupStereoElementWithUnityInput(kSecondAudioElementId);
+  id_to_rendering_config_[kAudioElementId].element_gain_offset_config =
+      ElementGainOffsetConfig::MakeValueType(
+          QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8));
+  auto renderer = CreateRenderer({kAudioElementId, kSecondAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+
+  // Element 0 (-6 dB ~= 0.501187) + element 1 (0 dB = 1.0) ~= 1.501187.
+  ASSERT_EQ(valid_rendered_samples_.size(), kTwoChannelsForStereo);
+  EXPECT_THAT(valid_rendered_samples_,
+              Each(AllOf(SizeIs(kCommonNumSamplesPerFrame),
+                         Each(DoubleNear(1.501187, kGainTolerance)))));
+}
+
+TEST_F(OarLayoutRendererTest, AppliesElementGainOffsetRangeTypeDefault) {
+  SetupStereoElementWithUnityInput();
+  id_to_rendering_config_[kAudioElementId].element_gain_offset_config =
+      ElementGainOffsetConfig::MakeRangeType(
+          QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8),
+          QFormatOrFloatingPoint::MakeFromQ7_8(kMinus12DbQ7_8),
+          QFormatOrFloatingPoint::MakeFromQ7_8(kPlus6DbQ7_8));
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+
+  ASSERT_EQ(valid_rendered_samples_.size(), kTwoChannelsForStereo);
+  EXPECT_THAT(valid_rendered_samples_,
+              Each(AllOf(SizeIs(kCommonNumSamplesPerFrame),
+                         Each(DoubleNear(kLinearMinus6Db, kGainTolerance)))));
+}
+
+TEST_F(OarLayoutRendererTest, IgnoresExtensionTypeElementGainOffset) {
+  SetupStereoElementWithUnityInput();
+  constexpr uint8_t kExtensionBytes[] = {1, 2, 3};
+  auto extension_config = ElementGainOffsetConfig::CreateExtensionType(
+      /*element_gain_offset_config_type=*/2, kExtensionBytes);
+  ASSERT_THAT(extension_config, IsOk());
+  id_to_rendering_config_[kAudioElementId].element_gain_offset_config =
+      *extension_config;
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+
+  ASSERT_EQ(valid_rendered_samples_.size(), kTwoChannelsForStereo);
+  EXPECT_THAT(valid_rendered_samples_,
+              Each(AllOf(SizeIs(kCommonNumSamplesPerFrame),
+                         Each(DoubleNear(1.0, kGainTolerance)))));
+}
+
+TEST_F(OarLayoutRendererTest,
+       ComposesElementGainOffsetWithElementMixGainParameterBlock) {
+  SetupStereoElementWithUnityInput();
+  id_to_rendering_config_[kAudioElementId].element_gain_offset_config =
+      ElementGainOffsetConfig::MakeValueType(
+          QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8));
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  const MixGainParamDefinition element_mix_gain =
+      CreateMixGainParamDefinition(kElementMixGainParameterId);
+  auto parameter_block =
+      ParameterBlockObu::CreateMode0(ObuHeader(), element_mix_gain);
+  ASSERT_NE(parameter_block, nullptr);
+  parameter_block->subblocks_.clear();
+  parameter_block->subblocks_.push_back(
+      std::make_unique<MixGainParameterData>(MixGainParameterData::Make(
+          AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8))));
+  const ParameterBlockWithData parameter_block_with_data = {
+      .obu = std::move(parameter_block),
+      .start_timestamp = 0,
+      .end_timestamp = kCommonNumSamplesPerFrame,
+  };
+  const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>
+      id_to_parameter_block = {
+          {kElementMixGainParameterId, &parameter_block_with_data}};
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+
+  ASSERT_EQ(valid_rendered_samples_.size(), kTwoChannelsForStereo);
+  EXPECT_THAT(valid_rendered_samples_,
+              Each(AllOf(SizeIs(kCommonNumSamplesPerFrame),
+                         Each(DoubleNear(kLinearMinus12Db, kGainTolerance)))));
 }
 
 }  // namespace

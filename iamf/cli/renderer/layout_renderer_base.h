@@ -66,14 +66,17 @@ class LayoutRendererBase {
    * \param audio_element_ids Audio element IDs.
    * \param element_mix_gains Element mix gain definitions; one for each
    *        audio element.
-   * \param output_mix_gain Output mix gain definition for the sub-mix.
+   * \param element_linear_gain_offsets Linear gain offsets; one for each audio
+   *        element.
+   * \param output_mix_gain Output mix gain definition for sub-mix.
    * \param num_channels Number of output channels for this layout.
-   * \param common_sample_rate Common sample rate for the sub-mix.
+   * \param common_sample_rate Common sample rate for sub-mix.
    * \param common_num_samples_per_frame Common number of samples per frame.
    */
   LayoutRendererBase(
       const std::vector<DecodedUleb128>& audio_element_ids,
       const std::vector<MixGainParamDefinition>& element_mix_gains,
+      const std::vector<float>& element_linear_gain_offsets,
       const MixGainParamDefinition& output_mix_gain, int32_t num_channels,
       uint32_t common_sample_rate, uint32_t common_num_samples_per_frame);
 
@@ -120,20 +123,23 @@ class LayoutRendererBase {
       std::vector<absl::Span<const InternalSampleType>>&
           valid_rendered_samples) = 0;
 
-  /*!\brief Helper function to collect audio element IDs and mix gains.
+  /*!\brief Collects audio element IDs, mix gains, and linear gain offsets.
    *
    * \param sub_mix_audio_elements Sub-mix audio elements containing mix gain
-   *        info.
+   *        and rendering config info.
    * \param audio_element_ids Output audio element IDs.
    * \param element_mix_gains Output element mix gains.
+   * \param element_linear_gain_offsets Output linear gain offsets.
    */
-  static void CollectAudioElementIdsAndMixGains(
+  static void CollectAudioElementMetadata(
       const std::vector<SubMixAudioElement>& sub_mix_audio_elements,
       std::vector<DecodedUleb128>& audio_element_ids,
-      std::vector<MixGainParamDefinition>& element_mix_gains);
+      std::vector<MixGainParamDefinition>& element_mix_gains,
+      std::vector<float>& element_linear_gain_offsets);
 
   const std::vector<DecodedUleb128> audio_element_ids_;
   const std::vector<MixGainParamDefinition> element_mix_gains_;
+  const std::vector<float> element_linear_gain_offsets_;
   const MixGainParamDefinition output_mix_gain_;
   const int32_t num_channels_;
   const uint32_t common_sample_rate_;
