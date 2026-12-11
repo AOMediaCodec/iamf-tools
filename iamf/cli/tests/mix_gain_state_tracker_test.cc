@@ -307,19 +307,6 @@ TEST(AddBlock, RejectsOverlappingAndOutOfOrderBlocks) {
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-TEST(AddBlock, RejectsInterLinearAndInterBezierAnimationTypes) {
-  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
-  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
-
-  EXPECT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
-                  param_definition, 0, 960, {960}, {MakeInterLinearData(256)})),
-              StatusIs(absl::StatusCode::kUnimplemented));
-  EXPECT_THAT(tracker.AddBlock(
-                  MakeMode1MixGainBlock(param_definition, 0, 960, {960},
-                                        {MakeInterBezierData(256, 128, 128)})),
-              StatusIs(absl::StatusCode::kUnimplemented));
-}
-
 TEST(AddBlock, RejectsMidBlockFailureAtomicallyWithoutMutatingQueue) {
   const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
   MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
@@ -327,20 +314,14 @@ TEST(AddBlock, RejectsMidBlockFailureAtomicallyWithoutMutatingQueue) {
       MakeMode1MixGainBlock(param_definition, 0, 960, {480, 480},
                             {MakeStepData(256), MakeStepData(512)});
   null_second_subblock.obu->subblocks_[1] = nullptr;
-  const ParameterBlockWithData unsupported_second_subblock =
-      MakeMode1MixGainBlock(param_definition, 0, 960, {480, 480},
-                            {MakeStepData(256), MakeInterLinearData(512)});
   const ParameterBlockWithData valid_replacement_block = MakeMode1MixGainBlock(
       param_definition, 0, 960, {960}, {MakeStepData(256)});
 
   const absl::Status null_status = tracker.AddBlock(null_second_subblock);
-  const absl::Status unsupported_status =
-      tracker.AddBlock(unsupported_second_subblock);
   const absl::Status replacement_status =
       tracker.AddBlock(valid_replacement_block);
 
   EXPECT_THAT(null_status, StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(unsupported_status, StatusIs(absl::StatusCode::kUnimplemented));
   EXPECT_THAT(replacement_status, IsOk());
 }
 
@@ -1020,6 +1001,143 @@ TEST(GetSegmentsStartingIn,
   const auto skipped_frame_1 = QuerySegmentsStartingIn(tracker, 1920, 2880);
 
   EXPECT_THAT(skipped_frame_1, StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(GetSegmentsStartingIn,
+     ResolvesInterLinearAndInterBezierAtStreamStartFromDefaultGain) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker linear_tracker =
+      MixGainStateTracker::Make(param_definition);
+  MixGainStateTracker bezier_tracker =
+      MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(linear_tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 960, {960}, {MakeInterLinearData(512)})),
+              IsOk());
+  ASSERT_THAT(bezier_tracker.AddBlock(
+                  MakeMode1MixGainBlock(param_definition, 0, 960, {960},
+                                        {MakeInterBezierData(512, 128, 64)})),
+              IsOk());
+
+  const auto linear_result = QuerySegmentsStartingIn(linear_tracker, 0, 960);
+  const auto bezier_result = QuerySegmentsStartingIn(bezier_tracker, 0, 960);
+
+  EXPECT_THAT(linear_result,
+              IsOkAndHolds(ElementsAre(
+                  SegmentIs(960, MakeLinearData(kDefaultMixGainQ7_8, 512)))));
+  EXPECT_THAT(bezier_result,
+              IsOkAndHolds(ElementsAre(SegmentIs(
+                  960, MakeBezierData(kDefaultMixGainQ7_8, 512, 128, 64)))));
+}
+
+TEST(GetSegmentsStartingIn, ResolvesChainedInterAnimationsWithinBlock) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(
+          param_definition, 0, 1920, {480, 480, 480, 480},
+          {MakeStepData(256), MakeInterLinearData(512),
+           MakeInterBezierData(768, 640, 128), MakeInterLinearData(-128)})),
+      IsOk());
+
+  const auto result = QuerySegmentsStartingIn(tracker, 0, 1920);
+
+  EXPECT_THAT(result, IsOkAndHolds(ElementsAre(
+                          SegmentIs(480, MakeStepData(256)),
+                          SegmentIs(480, MakeLinearData(256, 512)),
+                          SegmentIs(480, MakeBezierData(512, 768, 640, 128)),
+                          SegmentIs(480, MakeLinearData(768, -128)))));
+}
+
+TEST(GetSegmentsStartingIn, ResolvesContiguousInterAnimationsAcrossBlocks) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, -960, 0, {960}, {MakeStepData(256)})),
+              IsOk());
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 960, {960}, {MakeInterLinearData(512)})),
+              IsOk());
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(param_definition, 960, 1920, {960},
+                                             {MakeLinearData(0, 1024)})),
+      IsOk());
+  ASSERT_THAT(tracker.AddBlock(
+                  MakeMode1MixGainBlock(param_definition, 1920, 2880, {960},
+                                        {MakeInterBezierData(1280, 1152, 64)})),
+              IsOk());
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 2880, 3840, {960},
+                  {MakeBezierData(1280, 1536, 1408, 128)})),
+              IsOk());
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(
+          param_definition, 3840, 4800, {960}, {MakeInterLinearData(1792)})),
+      IsOk());
+
+  const auto result = QuerySegmentsStartingIn(tracker, -960, 4800);
+
+  EXPECT_THAT(result, IsOkAndHolds(ElementsAre(
+                          SegmentIs(960, MakeStepData(256)),
+                          SegmentIs(960, MakeLinearData(256, 512)),
+                          SegmentIs(960, MakeLinearData(0, 1024)),
+                          SegmentIs(960, MakeBezierData(1024, 1280, 1152, 64)),
+                          SegmentIs(960, MakeBezierData(1280, 1536, 1408, 128)),
+                          SegmentIs(960, MakeLinearData(1536, 1792)))));
+}
+
+TEST(GetSegmentsStartingIn, ResolvesInterAnimationsAfterGapFromDefaultGain) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 960, {960}, {MakeStepData(512)})),
+              IsOk());
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(
+          param_definition, 1920, 2880, {960}, {MakeInterLinearData(1024)})),
+      IsOk());
+  ASSERT_THAT(tracker.AddBlock(
+                  MakeMode1MixGainBlock(param_definition, 3840, 4800, {960},
+                                        {MakeInterBezierData(768, 256, 192)})),
+              IsOk());
+
+  const auto result = QuerySegmentsStartingIn(tracker, 0, 4800);
+
+  EXPECT_THAT(
+      result,
+      IsOkAndHolds(ElementsAre(
+          SegmentIs(960, MakeStepData(512)),
+          SegmentIs(960, MakeStepData(kDefaultMixGainQ7_8)),
+          SegmentIs(960, MakeLinearData(kDefaultMixGainQ7_8, 1024)),
+          SegmentIs(960, MakeStepData(kDefaultMixGainQ7_8)),
+          SegmentIs(960, MakeBezierData(kDefaultMixGainQ7_8, 768, 256, 192)))));
+}
+
+TEST(AdvanceTo, ResolvesContiguousAndGappedInterBlocksAcrossEviction) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 960, {960}, {MakeLinearData(0, 512)})),
+              IsOk());
+
+  tracker.AdvanceTo(960);
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(param_definition, 960, 1920, {960},
+                                             {MakeInterLinearData(768)})),
+      IsOk());
+  const auto contiguous_result = QuerySegmentsStartingIn(tracker, 960, 1920);
+  tracker.AdvanceTo(1920);
+  ASSERT_THAT(tracker.AddBlock(
+                  MakeMode1MixGainBlock(param_definition, 2880, 3840, {960},
+                                        {MakeInterBezierData(1024, 256, 192)})),
+              IsOk());
+  const auto gapped_result = QuerySegmentsStartingIn(tracker, 2880, 3840);
+
+  EXPECT_THAT(
+      contiguous_result,
+      IsOkAndHolds(ElementsAre(SegmentIs(960, MakeLinearData(512, 768)))));
+  EXPECT_THAT(gapped_result,
+              IsOkAndHolds(ElementsAre(SegmentIs(
+                  960, MakeBezierData(kDefaultMixGainQ7_8, 1024, 256, 192)))));
 }
 
 }  // namespace

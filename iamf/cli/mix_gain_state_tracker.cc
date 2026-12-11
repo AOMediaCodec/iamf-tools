@@ -39,14 +39,28 @@ namespace {
 
 using MixGainEntry = ParameterBlockQueue<MixGainParameterData>::Entry;
 
-absl::Status ValidateMixGainParameterData(const MixGainParameterData& data) {
-  if (data.GetAnimationType() == AnimationType::kInterLinear ||
-      data.GetAnimationType() == AnimationType::kInterBezier) {
-    return absl::UnimplementedError(absl::StrCat(
-        "Unsupported mix gain animation type: ",
-        static_cast<DecodedUleb128>(data.GetAnimationType()), "."));
+int16_t ExtractEndGainQ7_8(const MixGainParameterData& data) {
+  if (data.GetAnimationType() == AnimationType::kStep) {
+    return *data.param_data.start_point_value();
   }
-  return absl::OkStatus();
+  return *data.param_data.end_point_value();
+}
+
+MixGainParameterData ResolveMixGainParameterData(
+    const MixGainParameterData& data, int16_t start_gain_for_inter_q7_8) {
+  if (data.GetAnimationType() == AnimationType::kInterLinear) {
+    return MixGainParameterData::Make(
+        AnimatedParameterData<int16_t>::MakeLinear(
+            start_gain_for_inter_q7_8, *data.param_data.end_point_value()));
+  }
+  if (data.GetAnimationType() == AnimationType::kInterBezier) {
+    return MixGainParameterData::Make(
+        AnimatedParameterData<int16_t>::MakeBezier(
+            start_gain_for_inter_q7_8, *data.param_data.end_point_value(),
+            *data.param_data.control_point_value(),
+            *data.param_data.control_point_relative_time()));
+  }
+  return data;
 }
 
 absl::Status ValidateBlockHeader(const ParameterBlockWithData& block,
@@ -83,11 +97,6 @@ absl::Status ValidateBlockHeader(const ParameterBlockWithData& block,
 absl::Status ValidateSubblocks(const ParameterBlockObu& obu) {
   for (const auto& subblock : obu.subblocks_) {
     ABSL_RETURN_IF_ERROR(ValidateNotNull(subblock, "subblock parameter data"));
-    // `GetParamDefinitionType()` verified this OBU holds mix gain subblocks,
-    // allowing a `static_cast` without requiring RTTI.
-    const auto* mix_gain_data =
-        static_cast<const MixGainParameterData*>(subblock.get());
-    ABSL_RETURN_IF_ERROR(ValidateMixGainParameterData(*mix_gain_data));
   }
   return absl::OkStatus();
 }
@@ -199,10 +208,20 @@ absl::Status MixGainStateTracker::AddBlock(
       ValidateNotBeforeCutoff(block.start_timestamp, advanced_to_timestamp_,
                               "Parameter block start_timestamp"));
 
+  const std::optional<MixGainEntry> latest_entry =
+      queue_.FindLatestEntryEndingAtOrBefore(
+          std::numeric_limits<InternalTimestamp>::max());
+  std::optional<int16_t> contiguous_prev_gain_q7_8;
+  if (latest_entry.has_value() &&
+      latest_entry->end_timestamp() == block.start_timestamp) {
+    contiguous_prev_gain_q7_8 = ExtractEndGainQ7_8(latest_entry->data());
+  }
+
   // All subblocks were validated above and are contiguous with positive
   // durations, so the first `AddEntry()` checks monotonicity atomically before
   // any queue mutation and `ParameterBlockQueue::AddEntry` enforces capacity.
   const DecodedUleb128 num_subblocks = block.obu->GetNumSubblocks();
+  const int16_t default_mix_gain_q7_8 = default_mix_gain_.GetQ7_8();
   InternalTimestamp cursor = block.start_timestamp;
   for (DecodedUleb128 i = 0; i < num_subblocks; ++i) {
     ABSL_ASSIGN_OR_RETURN(const DecodedUleb128 subblock_duration,
@@ -213,9 +232,13 @@ absl::Status MixGainStateTracker::AddBlock(
     // allowing a `static_cast` without requiring RTTI.
     const auto* mix_gain_data = static_cast<const MixGainParameterData*>(
         block.obu->subblocks_[i].get());
+    const MixGainParameterData resolved_data = ResolveMixGainParameterData(
+        *mix_gain_data,
+        contiguous_prev_gain_q7_8.value_or(default_mix_gain_q7_8));
+    contiguous_prev_gain_q7_8 = ExtractEndGainQ7_8(resolved_data);
     ABSL_ASSIGN_OR_RETURN(
         MixGainEntry entry,
-        MixGainEntry::Create(cursor, subblock_end, *mix_gain_data));
+        MixGainEntry::Create(cursor, subblock_end, resolved_data));
     ABSL_RETURN_IF_ERROR(queue_.AddEntry(std::move(entry)));
     cursor = subblock_end;
   }
