@@ -22,6 +22,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "iamf/cli/parameter_block_queue.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/common/q_format_or_floating_point.h"
@@ -87,6 +88,18 @@ absl::Status ValidateSubblocks(const ParameterBlockObu& obu) {
     const auto* mix_gain_data =
         static_cast<const MixGainParameterData*>(subblock.get());
     ABSL_RETURN_IF_ERROR(ValidateMixGainParameterData(*mix_gain_data));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status ValidateNotBeforeCutoff(
+    InternalTimestamp timestamp,
+    std::optional<InternalTimestamp> advanced_to_timestamp,
+    absl::string_view label) {
+  if (advanced_to_timestamp.has_value() && timestamp < *advanced_to_timestamp) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        label, " (", timestamp, ") precedes latest AdvanceTo cutoff (",
+        *advanced_to_timestamp, ")."));
   }
   return absl::OkStatus();
 }
@@ -182,6 +195,9 @@ absl::Status MixGainStateTracker::AddBlock(
     const ParameterBlockWithData& block) {
   ABSL_RETURN_IF_ERROR(ValidateBlockHeader(block, parameter_id_));
   ABSL_RETURN_IF_ERROR(ValidateSubblocks(*block.obu));
+  ABSL_RETURN_IF_ERROR(
+      ValidateNotBeforeCutoff(block.start_timestamp, advanced_to_timestamp_,
+                              "Parameter block start_timestamp"));
 
   // All subblocks were validated above and are contiguous with positive
   // durations, so the first `AddEntry()` checks monotonicity atomically before
@@ -215,12 +231,8 @@ absl::Status MixGainStateTracker::GetSegmentsStartingIn(
         "Query start_timestamp (", start_timestamp,
         ") must be strictly less than end_timestamp (", end_timestamp, ")."));
   }
-  if (advanced_to_timestamp_.has_value() &&
-      start_timestamp < *advanced_to_timestamp_) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "Query start_timestamp (", start_timestamp,
-        ") precedes latest AdvanceTo cutoff (", *advanced_to_timestamp_, ")."));
-  }
+  ABSL_RETURN_IF_ERROR(ValidateNotBeforeCutoff(
+      start_timestamp, advanced_to_timestamp_, "Query start_timestamp"));
 
   const absl::Status status = AppendSegmentsStartingIn(
       queue_, advanced_to_timestamp_, default_mix_gain_, start_timestamp,
@@ -231,8 +243,13 @@ absl::Status MixGainStateTracker::GetSegmentsStartingIn(
   return status;
 }
 
-void MixGainStateTracker::AdvanceTo(InternalTimestamp /*cutoff_timestamp*/) {
-  // Implemented in a follow-up CL.
+void MixGainStateTracker::AdvanceTo(InternalTimestamp cutoff_timestamp) {
+  if (advanced_to_timestamp_.has_value() &&
+      cutoff_timestamp <= *advanced_to_timestamp_) {
+    return;
+  }
+  advanced_to_timestamp_ = cutoff_timestamp;
+  queue_.EvictExpiredEntries(cutoff_timestamp);
 }
 
 }  // namespace iamf_tools

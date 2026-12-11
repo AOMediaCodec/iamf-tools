@@ -49,6 +49,7 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::Field;
+using ::testing::IsEmpty;
 using ::testing::NotNull;
 using MixGainSegment = MixGainStateTracker::MixGainSegment;
 
@@ -814,6 +815,211 @@ TEST(GetSegmentsStartingIn, HandlesInt64MinAndMaxTimestampBoundaries) {
   EXPECT_THAT(
       max_segments,
       IsOkAndHolds(ElementsAre(SegmentIs(960, MakeLinearData(256, 512)))));
+}
+
+TEST(AdvanceTo, EvictsEntriesEndingAtOrBeforeCutoffAndRejectsPastQueries) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 960, {960}, {MakeStepData(256)})),
+              IsOk());
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(param_definition, 960, 1920, {960},
+                                             {MakeLinearData(256, 512)})),
+      IsOk());
+
+  tracker.AdvanceTo(959);
+  const auto past_before_cutoff = QuerySegmentsStartingIn(tracker, 0, 960);
+  const auto straddling_tail_at_cutoff =
+      QuerySegmentsStartingIn(tracker, 959, 960);
+  const auto second_before_cutoff = QuerySegmentsStartingIn(tracker, 960, 1920);
+  tracker.AdvanceTo(960);
+  const auto past_after_cutoff = QuerySegmentsStartingIn(tracker, 0, 960);
+  const auto second_after_cutoff = QuerySegmentsStartingIn(tracker, 960, 1920);
+
+  EXPECT_THAT(past_before_cutoff, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(straddling_tail_at_cutoff, IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(
+      second_before_cutoff,
+      IsOkAndHolds(ElementsAre(SegmentIs(960, MakeLinearData(256, 512)))));
+  EXPECT_THAT(past_after_cutoff, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      second_after_cutoff,
+      IsOkAndHolds(ElementsAre(SegmentIs(960, MakeLinearData(256, 512)))));
+}
+
+TEST(AdvanceTo, RejectsAddBlockPrecedingCutoffAndAcceptsAtCutoff) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker gap_tracker = MixGainStateTracker::Make(param_definition);
+  MixGainStateTracker evicted_tracker =
+      MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(evicted_tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 960, {960}, {MakeStepData(256)})),
+              IsOk());
+  const ParameterBlockWithData one_tick_before_cutoff = MakeMode1MixGainBlock(
+      param_definition, 959, 1919, {960}, {MakeStepData(512)});
+  const ParameterBlockWithData overlapping_evicted = MakeMode1MixGainBlock(
+      param_definition, 480, 1440, {960}, {MakeStepData(512)});
+  const ParameterBlockWithData at_cutoff_for_gap = MakeMode1MixGainBlock(
+      param_definition, 960, 1920, {960}, {MakeStepData(512)});
+  const ParameterBlockWithData at_cutoff_for_evicted = MakeMode1MixGainBlock(
+      param_definition, 960, 1920, {960}, {MakeStepData(512)});
+
+  gap_tracker.AdvanceTo(960);
+  evicted_tracker.AdvanceTo(960);
+  const absl::Status gap_before_status =
+      gap_tracker.AddBlock(one_tick_before_cutoff);
+  const absl::Status gap_at_cutoff_status =
+      gap_tracker.AddBlock(at_cutoff_for_gap);
+  const absl::Status evicted_overlap_status =
+      evicted_tracker.AddBlock(overlapping_evicted);
+  const absl::Status evicted_at_cutoff_status =
+      evicted_tracker.AddBlock(at_cutoff_for_evicted);
+
+  EXPECT_THAT(gap_before_status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(gap_at_cutoff_status, IsOk());
+  EXPECT_THAT(evicted_overlap_status,
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(evicted_at_cutoff_status, IsOk());
+}
+
+TEST(AdvanceTo, IsSafeNoOpOnEmptyTrackerAndEarlierCutoff) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker empty_tracker =
+      MixGainStateTracker::Make(param_definition);
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 960, {960}, {MakeStepData(256)})),
+              IsOk());
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(param_definition, 960, 1920, {960},
+                                             {MakeLinearData(256, 512)})),
+      IsOk());
+
+  empty_tracker.AdvanceTo(0);
+  empty_tracker.AdvanceTo(960);
+  const auto empty_past_result = QuerySegmentsStartingIn(empty_tracker, 0, 960);
+  const auto empty_future_result =
+      QuerySegmentsStartingIn(empty_tracker, 960, 1920);
+  tracker.AdvanceTo(960);
+  tracker.AdvanceTo(480);
+  const auto evicted_range_result = QuerySegmentsStartingIn(tracker, 480, 960);
+  const auto active_range_result = QuerySegmentsStartingIn(tracker, 960, 1920);
+
+  EXPECT_THAT(empty_past_result, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(empty_future_result,
+              IsOkAndHolds(ElementsAre(
+                  SegmentIs(960, MakeStepData(kDefaultMixGainQ7_8)))));
+  EXPECT_THAT(evicted_range_result,
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      active_range_result,
+      IsOkAndHolds(ElementsAre(SegmentIs(960, MakeLinearData(256, 512)))));
+}
+
+TEST(GetSegmentsStartingIn,
+     SkipsStraddlingSubblockAfterAdvanceToAndEmitsRemainder) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 1920, {500, 900, 520},
+                  {MakeStepData(256), MakeLinearData(256, 512),
+                   MakeBezierData(512, 768, 640, 128)})),
+              IsOk());
+  const MixGainStateTracker& const_tracker = tracker;
+
+  const auto frame_0 = QuerySegmentsStartingIn(const_tracker, 0, 960);
+  tracker.AdvanceTo(960);
+  const auto frame_1_layout_a =
+      QuerySegmentsStartingIn(const_tracker, 960, 1920);
+  const auto frame_1_layout_b =
+      QuerySegmentsStartingIn(const_tracker, 960, 1920);
+  tracker.AdvanceTo(1920);
+  const auto frame_2_gap = QuerySegmentsStartingIn(const_tracker, 1920, 2880);
+
+  EXPECT_THAT(frame_0, IsOkAndHolds(ElementsAre(
+                           SegmentIs(500, MakeStepData(256)),
+                           SegmentIs(900, MakeLinearData(256, 512)))));
+  EXPECT_THAT(frame_1_layout_a, IsOkAndHolds(ElementsAre(SegmentIs(
+                                    520, MakeBezierData(512, 768, 640, 128)))));
+  EXPECT_THAT(frame_1_layout_b, IsOkAndHolds(ElementsAre(SegmentIs(
+                                    520, MakeBezierData(512, 768, 640, 128)))));
+  EXPECT_THAT(frame_2_gap, IsOkAndHolds(ElementsAre(SegmentIs(
+                               960, MakeStepData(kDefaultMixGainQ7_8)))));
+}
+
+TEST(GetSegmentsStartingIn,
+     ReturnsEmptyWhenStraddlingSubblockCoversEntireFrame) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(param_definition, 0, 2880, {2880},
+                                             {MakeLinearData(0, 1024)})),
+      IsOk());
+
+  const auto frame_0 = QuerySegmentsStartingIn(tracker, 0, 960);
+  tracker.AdvanceTo(960);
+  const auto frame_1 = QuerySegmentsStartingIn(tracker, 960, 1920);
+  tracker.AdvanceTo(1920);
+  const auto frame_2 = QuerySegmentsStartingIn(tracker, 1920, 2880);
+  tracker.AdvanceTo(2880);
+  const auto frame_3_gap = QuerySegmentsStartingIn(tracker, 2880, 3840);
+
+  EXPECT_THAT(
+      frame_0,
+      IsOkAndHolds(ElementsAre(SegmentIs(2880, MakeLinearData(0, 1024)))));
+  EXPECT_THAT(frame_1, IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(frame_2, IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(frame_3_gap, IsOkAndHolds(ElementsAre(SegmentIs(
+                               960, MakeStepData(kDefaultMixGainQ7_8)))));
+}
+
+TEST(GetSegmentsStartingIn,
+     EmitsDefaultGapAfterStraddlingSubblockEndsMidFrame) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker trailing_gap_tracker =
+      MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(trailing_gap_tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 1400, {1400}, {MakeStepData(256)})),
+              IsOk());
+  MixGainStateTracker interior_gap_tracker =
+      MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(interior_gap_tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 0, 1200, {1200}, {MakeStepData(256)})),
+              IsOk());
+  ASSERT_THAT(interior_gap_tracker.AddBlock(MakeMode1MixGainBlock(
+                  param_definition, 1500, 1920, {420}, {MakeStepData(512)})),
+              IsOk());
+
+  trailing_gap_tracker.AdvanceTo(960);
+  const auto trailing_gap_frame_1 =
+      QuerySegmentsStartingIn(trailing_gap_tracker, 960, 1920);
+  interior_gap_tracker.AdvanceTo(960);
+  const auto interior_gap_frame_1 =
+      QuerySegmentsStartingIn(interior_gap_tracker, 960, 1920);
+
+  EXPECT_THAT(trailing_gap_frame_1,
+              IsOkAndHolds(ElementsAre(
+                  SegmentIs(520, MakeStepData(kDefaultMixGainQ7_8)))));
+  EXPECT_THAT(interior_gap_frame_1,
+              IsOkAndHolds(
+                  ElementsAre(SegmentIs(300, MakeStepData(kDefaultMixGainQ7_8)),
+                              SegmentIs(420, MakeStepData(512)))));
+}
+
+TEST(GetSegmentsStartingIn,
+     RejectsStraddlingSubblockWhenAdvanceToNotAtStartTimestamp) {
+  const MixGainParamDefinition param_definition = MakeMode1ParamDefinition();
+  MixGainStateTracker tracker = MixGainStateTracker::Make(param_definition);
+  ASSERT_THAT(
+      tracker.AddBlock(MakeMode1MixGainBlock(param_definition, 0, 2880, {2880},
+                                             {MakeLinearData(0, 1024)})),
+      IsOk());
+
+  tracker.AdvanceTo(960);
+  const auto skipped_frame_1 = QuerySegmentsStartingIn(tracker, 1920, 2880);
+
+  EXPECT_THAT(skipped_frame_1, StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 }  // namespace
