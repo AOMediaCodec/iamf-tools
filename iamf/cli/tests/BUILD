@@ -571,6 +571,7 @@ cc_test(
         "//iamf/obu/param_definitions:param_definition_base",
         "//iamf/obu/param_definitions:subblock_schedule",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/types:span",

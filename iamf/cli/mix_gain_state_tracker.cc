@@ -13,13 +13,14 @@
 #include "iamf/cli/mix_gain_state_tracker.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "iamf/cli/parameter_block_queue.h"
 #include "iamf/cli/parameter_block_with_data.h"
@@ -90,6 +91,81 @@ absl::Status ValidateSubblocks(const ParameterBlockObu& obu) {
   return absl::OkStatus();
 }
 
+absl::Status AppendDefaultGapSegment(
+    InternalTimestamp gap_start, InternalTimestamp gap_end,
+    QFormatOrFloatingPoint default_mix_gain,
+    std::vector<MixGainStateTracker::MixGainSegment>& output_segments) {
+  const uint64_t duration =
+      static_cast<uint64_t>(gap_end) - static_cast<uint64_t>(gap_start);
+  if (duration > std::numeric_limits<uint32_t>::max()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Gap duration (", duration, ") exceeds uint32_t."));
+  }
+  output_segments.push_back(MixGainStateTracker::MixGainSegment{
+      .duration = static_cast<uint32_t>(duration),
+      .mix_gain_parameter_data = MixGainParameterData::Make(
+          AnimatedParameterData<int16_t>::MakeStep(default_mix_gain.GetQ7_8())),
+  });
+  return absl::OkStatus();
+}
+
+absl::Status AppendOverlappingEntry(
+    const MixGainEntry& entry, InternalTimestamp start_timestamp,
+    std::optional<InternalTimestamp> advanced_to_timestamp,
+    QFormatOrFloatingPoint default_mix_gain, InternalTimestamp& cursor,
+    std::vector<MixGainStateTracker::MixGainSegment>& output_segments) {
+  if (entry.start_timestamp() < start_timestamp) {
+    // Only the first overlapping entry can start before `start_timestamp`
+    // because queued entries are sorted and non-overlapping.
+    if (advanced_to_timestamp != start_timestamp) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "Query start_timestamp (", start_timestamp,
+          ") falls strictly inside queued subblock [", entry.start_timestamp(),
+          ", ", entry.end_timestamp(), ") without AdvanceTo(", start_timestamp,
+          ") having been called."));
+    }
+    // The straddling subblock started in an earlier window and was already
+    // emitted uncut there; resume scanning at its end timestamp.
+    cursor = entry.end_timestamp();
+    return absl::OkStatus();
+  }
+
+  if (entry.start_timestamp() > cursor) {
+    ABSL_RETURN_IF_ERROR(AppendDefaultGapSegment(
+        cursor, entry.start_timestamp(), default_mix_gain, output_segments));
+  }
+
+  output_segments.push_back(MixGainStateTracker::MixGainSegment{
+      .duration = static_cast<uint32_t>(entry.end_timestamp() -
+                                        entry.start_timestamp()),
+      .mix_gain_parameter_data = entry.data(),
+  });
+  cursor = entry.end_timestamp();
+  return absl::OkStatus();
+}
+
+absl::Status AppendSegmentsStartingIn(
+    const ParameterBlockQueue<MixGainParameterData>& queue,
+    std::optional<InternalTimestamp> advanced_to_timestamp,
+    QFormatOrFloatingPoint default_mix_gain, InternalTimestamp start_timestamp,
+    InternalTimestamp end_timestamp,
+    std::vector<MixGainStateTracker::MixGainSegment>& output_segments) {
+  InternalTimestamp cursor = start_timestamp;
+  ABSL_RETURN_IF_ERROR(queue.ForEachEntryOverlappingWindow(
+      start_timestamp, end_timestamp, [&](const MixGainEntry& entry) {
+        return AppendOverlappingEntry(entry, start_timestamp,
+                                      advanced_to_timestamp, default_mix_gain,
+                                      cursor, output_segments);
+      }));
+
+  if (cursor < end_timestamp) {
+    ABSL_RETURN_IF_ERROR(AppendDefaultGapSegment(
+        cursor, end_timestamp, default_mix_gain, output_segments));
+  }
+
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 MixGainStateTracker MixGainStateTracker::Make(
@@ -130,15 +206,29 @@ absl::Status MixGainStateTracker::AddBlock(
   return absl::OkStatus();
 }
 
-absl::StatusOr<std::vector<MixGainStateTracker::MixGainSegment>>
-MixGainStateTracker::GetSegmentsStartingIn(
-    InternalTimestamp /*start_timestamp*/,
-    InternalTimestamp /*end_timestamp*/) const {
-  // Implemented in a follow-up CL.
-  static_cast<void>(default_mix_gain_);
-  static_cast<void>(advanced_to_timestamp_);
-  return absl::UnimplementedError(
-      "GetSegmentsStartingIn is not yet implemented.");
+absl::Status MixGainStateTracker::GetSegmentsStartingIn(
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+    std::vector<MixGainSegment>& output_segments) const {
+  output_segments.clear();
+  if (start_timestamp >= end_timestamp) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "Query start_timestamp (", start_timestamp,
+        ") must be strictly less than end_timestamp (", end_timestamp, ")."));
+  }
+  if (advanced_to_timestamp_.has_value() &&
+      start_timestamp < *advanced_to_timestamp_) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "Query start_timestamp (", start_timestamp,
+        ") precedes latest AdvanceTo cutoff (", *advanced_to_timestamp_, ")."));
+  }
+
+  const absl::Status status = AppendSegmentsStartingIn(
+      queue_, advanced_to_timestamp_, default_mix_gain_, start_timestamp,
+      end_timestamp, output_segments);
+  if (!status.ok()) {
+    output_segments.clear();
+  }
+  return status;
 }
 
 void MixGainStateTracker::AdvanceTo(InternalTimestamp /*cutoff_timestamp*/) {

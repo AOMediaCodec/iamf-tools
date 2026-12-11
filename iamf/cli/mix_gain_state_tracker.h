@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "absl/status/status.h"
-#include "absl/status/statusor.h"
 #include "iamf/cli/parameter_block_queue.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/common/q_format_or_floating_point.h"
@@ -34,8 +33,8 @@ namespace iamf_tools {
  * `ParameterBlockQueue<MixGainParameterData>`, eagerly resolves
  * `AnimationType::kInterLinear` and `AnimationType::kInterBezier` subblocks
  * into explicit `AnimationType::kLinear` and `AnimationType::kBezier` curves
- * during `AddBlock()`, and returns uncut `MixGainSegment` sequences starting in
- * requested timestamp ranges. Per the IAMF specification, all gaps (before,
+ * during `AddBlock()`, and populates uncut `MixGainSegment` sequences starting
+ * in requested timestamp ranges. Per the IAMF specification, all gaps (before,
  * between, or after parameter blocks) fall back to `default_mix_gain_` and are
  * emitted as `AnimationType::kStep` segments with that default gain.
  */
@@ -86,39 +85,43 @@ class MixGainStateTracker {
    */
   absl::Status AddBlock(const ParameterBlockWithData& block);
 
-  /*!\brief Returns mix gain segments starting in `[start_timestamp,
+  /*!\brief Populates mix gain segments starting in `[start_timestamp,
    * end_timestamp)`.
    *
-   * Emits every queued subblock whose start timestamp falls in
-   * `[start_timestamp, end_timestamp)` uncut with its full subblock duration
-   * (so the final segment may extend past `end_timestamp`, e.g., for
-   * multi-frame blocks), together with synthesized `AnimationType::kStep`
-   * segments populated with `default_mix_gain_` for any uncovered gaps starting
-   * in `[start_timestamp, end_timestamp)`.
+   * Clears `output_segments` on entry, then emits every queued subblock whose
+   * start timestamp falls in `[start_timestamp, end_timestamp)` uncut with its
+   * full subblock duration (so the final segment may extend past
+   * `end_timestamp`, e.g., for multi-frame blocks), together with synthesized
+   * `AnimationType::kStep` segments populated with `default_mix_gain_` for any
+   * uncovered gaps starting in `[start_timestamp, end_timestamp)`. Callers can
+   * reuse the same `output_segments` buffer across calls to avoid per-frame
+   * heap allocations in steady state.
    *
    * If a queued subblock started before `start_timestamp` and still straddles
    * `start_timestamp` (`entry.start < start_timestamp < entry.end`), it is
    * treated as already emitted uncut in an earlier window and skipped (resuming
    * at `entry.end`), provided `AdvanceTo(start_timestamp)` has been called. If
    * that earlier-starting subblock covers the entire
-   * `[start_timestamp, end_timestamp)` window, returns an empty vector.
+   * `[start_timestamp, end_timestamp)` window, leaves `output_segments` empty.
    *
    * \param start_timestamp Inclusive start timestamp of the query window (e.g.,
    *        audio frame start). Must not precede the latest `AdvanceTo()`
    *        cutoff.
    * \param end_timestamp Exclusive end timestamp of the query window (e.g.,
    *        audio frame end).
-   * \return Ordered segments starting in `[start_timestamp, end_timestamp)`
-   *         (empty if an already-emitted straddling subblock covers the entire
-   *         window), or `absl::InvalidArgumentError` if
+   * \param output_segments Output vector cleared on entry (and on error) and
+   *        populated with ordered segments starting in `[start_timestamp,
+   *        end_timestamp)` on success.
+   * \return `absl::OkStatus()` on success, or `absl::InvalidArgumentError` if
    *         `start_timestamp >= end_timestamp`, if `start_timestamp` precedes
    *         the latest `AdvanceTo()` cutoff, if `start_timestamp` falls
    *         strictly inside a queued subblock without
-   *         `AdvanceTo(start_timestamp)` having been called, or if any gap or
-   *         segment duration exceeds `uint32_t`.
+   *         `AdvanceTo(start_timestamp)` having been called, or if any gap
+   *         duration exceeds `uint32_t`.
    */
-  absl::StatusOr<std::vector<MixGainSegment>> GetSegmentsStartingIn(
-      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) const;
+  absl::Status GetSegmentsStartingIn(
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+      std::vector<MixGainSegment>& output_segments) const;
 
   /*!\brief Evicts entries ending at or before `cutoff_timestamp`.
    *

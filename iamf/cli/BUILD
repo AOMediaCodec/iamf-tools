@@ -586,7 +586,6 @@ cc_library(
         "//iamf/obu/param_definitions:param_definition_base",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
-        "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
     ],
 )
