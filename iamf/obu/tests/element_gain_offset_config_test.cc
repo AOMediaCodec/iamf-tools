@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
@@ -37,38 +38,6 @@ const absl::Span<const uint8_t> kEmptyElementGainOffsetBytes = {};
 
 const QFormatOrFloatingPoint kZeroQFormatOrFloatingPoint =
     QFormatOrFloatingPoint::MakeFromQ7_8(0);
-
-TEST(CreateRangeType, InvalidWhenMinIsGreaterThanMax) {
-  const auto kDefaultElementGainOffset = kZeroQFormatOrFloatingPoint;
-  const auto kMinElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(11);
-  const auto kMaxElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(10);
-  EXPECT_THAT(ElementGainOffsetConfig::CreateRangeType(
-                  kDefaultElementGainOffset, kMinElementGainOffset,
-                  kMaxElementGainOffset),
-              Not(IsOk()));
-}
-
-TEST(CreateRangeType, RangeTypeRejectsDefaultLessThanMin) {
-  const auto kDefaultElementGainOffset =
-      QFormatOrFloatingPoint::MakeFromQ7_8(-11);
-  const auto kMinElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(-10);
-  const auto kMaxElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(10);
-  EXPECT_THAT(ElementGainOffsetConfig::CreateRangeType(
-                  kDefaultElementGainOffset, kMinElementGainOffset,
-                  kMaxElementGainOffset),
-              Not(IsOk()));
-}
-
-TEST(CreateRangeType, RangeTypeRejectsDefaultGreaterThanMax) {
-  const auto kDefaultElementGainOffset =
-      QFormatOrFloatingPoint::MakeFromQ7_8(11);
-  const auto kMinElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(-10);
-  const auto kMaxElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(10);
-  EXPECT_THAT(ElementGainOffsetConfig::CreateRangeType(
-                  kDefaultElementGainOffset, kMinElementGainOffset,
-                  kMaxElementGainOffset),
-              Not(IsOk()));
-}
 
 TEST(CreateExtensionType, RejectsType0) {
   const uint8_t kElementGainOffsetConfigType = 0;
@@ -104,6 +73,46 @@ TEST(CreateFromBuffer, FailsWithExtensionSizeTooLarge) {
   EXPECT_THAT(ElementGainOffsetConfig::CreateFromBuffer(*rb), Not(IsOk()));
 }
 
+TEST(GetDefaultElementGainOffset, ReturnsElementGainOffsetForValueType) {
+  const QFormatOrFloatingPoint kElementGainOffset =
+      QFormatOrFloatingPoint::MakeFromQ7_8(256);
+  const ElementGainOffsetConfig config =
+      ElementGainOffsetConfig::MakeValueType(kElementGainOffset);
+
+  const std::optional<QFormatOrFloatingPoint> default_offset =
+      config.GetDefaultElementGainOffset();
+
+  EXPECT_EQ(default_offset, kElementGainOffset);
+}
+
+TEST(GetDefaultElementGainOffset, ReturnsDefaultElementGainOffsetForRangeType) {
+  const QFormatOrFloatingPoint kDefaultElementGainOffset =
+      QFormatOrFloatingPoint::MakeFromQ7_8(-768);
+  const QFormatOrFloatingPoint kMinElementGainOffset =
+      QFormatOrFloatingPoint::MakeFromQ7_8(-1536);
+  const QFormatOrFloatingPoint kMaxElementGainOffset =
+      kZeroQFormatOrFloatingPoint;
+  const ElementGainOffsetConfig config = ElementGainOffsetConfig::MakeRangeType(
+      kDefaultElementGainOffset, kMinElementGainOffset, kMaxElementGainOffset);
+
+  const std::optional<QFormatOrFloatingPoint> default_offset =
+      config.GetDefaultElementGainOffset();
+
+  EXPECT_EQ(default_offset, kDefaultElementGainOffset);
+}
+
+TEST(GetDefaultElementGainOffset, ReturnsNulloptForExtensionType) {
+  const auto config = ElementGainOffsetConfig::CreateExtensionType(
+      /*element_gain_offset_config_type=*/2,
+      /*element_gain_offset_bytes=*/{1, 2, 3, 4});
+  ASSERT_THAT(config, IsOk());
+
+  const std::optional<QFormatOrFloatingPoint> default_offset =
+      config->GetDefaultElementGainOffset();
+
+  EXPECT_EQ(default_offset, std::nullopt);
+}
+
 TEST(Write, ValueTypeMatchesExpected) {
   const auto config = ElementGainOffsetConfig::MakeValueType(
       /*element_gain_offset=*/QFormatOrFloatingPoint::MakeFromQ7_8(256));
@@ -121,12 +130,14 @@ TEST(Write, ValueTypeMatchesExpected) {
 }
 
 TEST(Write, RangeTypeMatchesExpected) {
-  const auto kDefaultElementGainOffset = kZeroQFormatOrFloatingPoint;
-  const auto kMinElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(-10);
-  const auto kMaxElementGainOffset = QFormatOrFloatingPoint::MakeFromQ7_8(10);
-  auto config = ElementGainOffsetConfig::CreateRangeType(
+  const QFormatOrFloatingPoint kDefaultElementGainOffset =
+      kZeroQFormatOrFloatingPoint;
+  const QFormatOrFloatingPoint kMinElementGainOffset =
+      QFormatOrFloatingPoint::MakeFromQ7_8(-10);
+  const QFormatOrFloatingPoint kMaxElementGainOffset =
+      QFormatOrFloatingPoint::MakeFromQ7_8(10);
+  const ElementGainOffsetConfig config = ElementGainOffsetConfig::MakeRangeType(
       kDefaultElementGainOffset, kMinElementGainOffset, kMaxElementGainOffset);
-  ASSERT_THAT(config, IsOk());
   const size_t kInitialBufferSize = 7;
   WriteBitBuffer wb(kInitialBufferSize);
   const std::vector<uint8_t> kExpectedBytes = {
@@ -139,7 +150,29 @@ TEST(Write, RangeTypeMatchesExpected) {
       // `max_element_gain_offset`.
       0, 10};
 
-  ASSERT_THAT(config->Write(wb), IsOk());
+  ASSERT_THAT(config.Write(wb), IsOk());
+
+  EXPECT_EQ(wb.bit_buffer(), kExpectedBytes);
+}
+
+TEST(Write, RangeTypePreservesPositiveMinAndNegativeMax) {
+  const ElementGainOffsetConfig config = ElementGainOffsetConfig::MakeRangeType(
+      /*default_element_gain_offset=*/kZeroQFormatOrFloatingPoint,
+      /*min_element_gain_offset=*/QFormatOrFloatingPoint::MakeFromQ7_8(1),
+      /*max_element_gain_offset=*/QFormatOrFloatingPoint::MakeFromQ7_8(-1));
+  const size_t kInitialBufferSize = 7;
+  WriteBitBuffer wb(kInitialBufferSize);
+  const std::vector<uint8_t> kExpectedBytes = {
+      // `element_gain_offset_config_type`.
+      1,
+      // `default_element_gain_offset`.
+      0, 0,
+      // `min_element_gain_offset`.
+      0, 1,
+      // `max_element_gain_offset`.
+      255, 255};
+
+  ASSERT_THAT(config.Write(wb), IsOk());
 
   EXPECT_EQ(wb.bit_buffer(), kExpectedBytes);
 }
@@ -190,12 +223,32 @@ INSTANTIATE_TEST_SUITE_P(Value, ElementGainOffsetConfigSymmetricTest,
 
 INSTANTIATE_TEST_SUITE_P(
     Range, ElementGainOffsetConfigSymmetricTest,
+    testing::Values(ElementGainOffsetConfig::MakeRangeType(
+        /*default_element_gain_offset=*/kZeroQFormatOrFloatingPoint,
+        /*min_element_gain_offset=*/kZeroQFormatOrFloatingPoint,
+        /*max_element_gain_offset=*/kZeroQFormatOrFloatingPoint)));
+
+INSTANTIATE_TEST_SUITE_P(
+    RangeAdditiveBounds, ElementGainOffsetConfigSymmetricTest,
     testing::Values(
-        ElementGainOffsetConfig::CreateRangeType(
+        ElementGainOffsetConfig::MakeRangeType(
+            /*default_element_gain_offset=*/QFormatOrFloatingPoint::
+                MakeFromQ7_8(-1536),
+            /*min_element_gain_offset=*/
+            QFormatOrFloatingPoint::MakeFromQ7_8(-768),
+            /*max_element_gain_offset=*/kZeroQFormatOrFloatingPoint),
+        ElementGainOffsetConfig::MakeRangeType(
+            /*default_element_gain_offset=*/QFormatOrFloatingPoint::
+                MakeFromQ7_8(768),
+            /*min_element_gain_offset=*/
+            QFormatOrFloatingPoint::MakeFromQ7_8(-256),
+            /*max_element_gain_offset=*/
+            QFormatOrFloatingPoint::MakeFromQ7_8(512)),
+        ElementGainOffsetConfig::MakeRangeType(
             /*default_element_gain_offset=*/kZeroQFormatOrFloatingPoint,
-            /*min_element_gain_offset=*/kZeroQFormatOrFloatingPoint,
-            /*max_element_gain_offset=*/kZeroQFormatOrFloatingPoint)
-            .value()));
+            /*min_element_gain_offset=*/QFormatOrFloatingPoint::MakeFromQ7_8(1),
+            /*max_element_gain_offset=*/
+            QFormatOrFloatingPoint::MakeFromQ7_8(-1))));
 
 INSTANTIATE_TEST_SUITE_P(
     Extension, ElementGainOffsetConfigSymmetricTest,

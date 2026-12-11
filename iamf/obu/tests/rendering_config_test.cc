@@ -1312,8 +1312,44 @@ TEST(RenderingConfigCreateFromBuffer, ElementGainOffsetConfig) {
   EXPECT_TRUE(rendering_config->rendering_config_extension_bytes.empty());
 }
 
-TEST(RenderingConfigCreateFromBuffer, ElementGainOffsetConfigInvalidRange) {
-  constexpr uint8_t kExtensionSizeBytes = 17;
+TEST(RenderingConfigCreateFromBuffer, ElementGainOffsetConfigRangeType) {
+  constexpr auto kSource =
+      std::to_array<uint8_t>({// `headphones_rendering_mode` (2),
+                              // `element_gain_offset_flag` (1), the rest (5).
+                              kHeadphonesRenderingModeStereo << 6 | 1 << 5,
+                              // `rendering_config_extension_size`.
+                              8,
+                              // `num_parameters`.
+                              0,
+                              // ElementGainOffsetConfigType::kRangeType
+                              1,
+                              // `default_element_gain_offset`.
+                              0x00, 0x00,
+                              // `min_element_gain_offset`.
+                              0x00, 0x01,
+                              // `max_element_gain_offset`.
+                              0x00, 0x01});
+  auto buffer =
+      MemoryBasedReadBitBuffer::CreateFromSpan(MakeConstSpan(kSource));
+
+  auto rendering_config = RenderingConfig::CreateFromBuffer(*buffer);
+
+  ASSERT_THAT(rendering_config, IsOk());
+  EXPECT_EQ(rendering_config->headphones_rendering_mode,
+            kHeadphonesRenderingModeStereo);
+  EXPECT_EQ(rendering_config->reserved, 0);
+  EXPECT_TRUE(rendering_config->rendering_config_param_definitions.empty());
+  EXPECT_EQ(rendering_config->element_gain_offset_config,
+            ElementGainOffsetConfig::MakeRangeType(
+                QFormatOrFloatingPoint::MakeFromQ7_8(0),
+                QFormatOrFloatingPoint::MakeFromQ7_8(1),
+                QFormatOrFloatingPoint::MakeFromQ7_8(1)));
+  EXPECT_TRUE(rendering_config->rendering_config_extension_bytes.empty());
+}
+
+TEST(RenderingConfigCreateFromBuffer,
+     TruncatedElementGainOffsetConfigFallsBackToExtensionBytes) {
+  constexpr uint8_t kExtensionSizeBytes = 15;
   constexpr auto kSource = std::to_array<uint8_t>(
       {// `headphones_rendering_mode` (2), `element_gain_offset_flag` (1),
        // the rest (5).
@@ -1336,20 +1372,19 @@ TEST(RenderingConfigCreateFromBuffer, ElementGainOffsetConfigInvalidRange) {
             // default_distance = 4 (7 bits)
             // 00000001 00000001 10000100
        0x01, 0x01, 0x84,
-       // ElementGainOffsetConfigType::kRangeType
+       // ElementGainOffsetConfigType::kRangeType (truncated: missing
+       // `max_element_gain_offset`).
        1,
        // `default_element_gain_offset`.
        0x00, 0x00,
        // `min_element_gain_offset`.
-       0x00, 0x01,
-       // `max_element_gain_offset`.
        0x00, 0x01});
-
   auto buffer =
       MemoryBasedReadBitBuffer::CreateFromSpan(MakeConstSpan(kSource));
-  auto rendering_config = RenderingConfig::CreateFromBuffer(*buffer);
-  EXPECT_THAT(rendering_config, IsOk());
 
+  auto rendering_config = RenderingConfig::CreateFromBuffer(*buffer);
+
+  ASSERT_THAT(rendering_config, IsOk());
   // The entire extension is unparsed and dumped into the extension bytes.
   EXPECT_TRUE(rendering_config->rendering_config_param_definitions.empty());
   EXPECT_FALSE(rendering_config->element_gain_offset_config.has_value());

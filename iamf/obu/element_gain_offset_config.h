@@ -13,6 +13,7 @@
 #define OBU_ELEMENT_GAIN_OFFSET_CONFIG_H_
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -40,14 +41,22 @@ class ElementGainOffsetConfig {
   static ElementGainOffsetConfig MakeValueType(
       QFormatOrFloatingPoint element_gain_offset);
 
-  /*!\brief Creates a range-type `ElementGainOffsetConfig`.
+  /*!\brief Creates range-type `ElementGainOffsetConfig`.
+   *
+   * `min_element_gain_offset` and `max_element_gain_offset` are measured
+   * relative to `default_element_gain_offset`. Positive
+   * `min_element_gain_offset` and negative `max_element_gain_offset` are
+   * regarded as 0 dB when applying bounds; raw wire values are preserved for
+   * `Write()`.
    *
    * \param default_element_gain_offset Default element gain offset.
-   * \param min_element_gain_offset Minimum element gain offset.
-   * \param max_element_gain_offset Maximum element gain offset.
-   * \return `ElementGainOffsetConfig` on success; a specific status on failure.
+   * \param min_element_gain_offset Minimum element gain offset relative to
+   *        `default_element_gain_offset`.
+   * \param max_element_gain_offset Maximum element gain offset relative to
+   *        `default_element_gain_offset`.
+   * \return Range-type `ElementGainOffsetConfig`.
    */
-  static absl::StatusOr<ElementGainOffsetConfig> CreateRangeType(
+  static ElementGainOffsetConfig MakeRangeType(
       QFormatOrFloatingPoint default_element_gain_offset,
       QFormatOrFloatingPoint min_element_gain_offset,
       QFormatOrFloatingPoint max_element_gain_offset);
@@ -70,6 +79,18 @@ class ElementGainOffsetConfig {
    */
   static absl::StatusOr<ElementGainOffsetConfig> CreateFromBuffer(
       ReadBitBuffer& rb);
+
+  /*!\brief Gets default element gain offset if defined for this config type.
+   *
+   * \return `element_gain_offset` for value type, `default_element_gain_offset`
+   *         for range type, or `std::nullopt` for extension type.
+   */
+  std::optional<QFormatOrFloatingPoint> GetDefaultElementGainOffset() const;
+
+  // TODO(b/595624914): Add a getter for the effective min/max gain offset range
+  // when the decoder supports user-configurable element gain offsets, clamping
+  // positive `min_element_gain_offset` and negative `max_element_gain_offset`
+  // to 0 dB at that point.
 
   /*!\brief Writes the `ElementGainOffsetConfig` to a `WriteBitBuffer`.
    *

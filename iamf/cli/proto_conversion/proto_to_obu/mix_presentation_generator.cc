@@ -300,9 +300,9 @@ absl::StatusOr<ElementGainOffsetConfig> CreateElementGainOffsetConfig(
       return max_element_gain_offset.status();
     }
 
-    return ElementGainOffsetConfig::CreateRangeType(
-        *default_element_gain_offset, *min_element_gain_offset,
-        *max_element_gain_offset);
+    return ElementGainOffsetConfig::MakeRangeType(*default_element_gain_offset,
+                                                  *min_element_gain_offset,
+                                                  *max_element_gain_offset);
   } else {
     return absl::InvalidArgumentError(
         "ElementGainOffsetConfig must have one of value_type or "

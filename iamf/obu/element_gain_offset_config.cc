@@ -12,20 +12,19 @@
 #include "iamf/obu/element_gain_offset_config.h"
 
 #include <cstdint>
-#include <utility>
+#include <optional>
 #include <variant>
 #include <vector>
 
+#include "absl/functional/overload.h"
 #include "absl/log/absl_log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "iamf/common/q_format_or_floating_point.h"
 #include "iamf/common/read_bit_buffer.h"
 #include "iamf/common/utils/macros.h"
-#include "iamf/common/utils/validation_utils.h"
 #include "iamf/common/write_bit_buffer.h"
 #include "iamf/obu/types.h"
 
@@ -93,17 +92,10 @@ ElementGainOffsetConfig ElementGainOffsetConfig::MakeValueType(
       ValueType{.element_gain_offset = element_gain_offset});
 }
 
-absl::StatusOr<ElementGainOffsetConfig>
-ElementGainOffsetConfig::CreateRangeType(
+ElementGainOffsetConfig ElementGainOffsetConfig::MakeRangeType(
     QFormatOrFloatingPoint default_element_gain_offset,
     QFormatOrFloatingPoint min_element_gain_offset,
     QFormatOrFloatingPoint max_element_gain_offset) {
-  // Check that the range is valid, and the default is within the range.
-  RETURN_IF_NOT_OK(ValidateInRange(
-      default_element_gain_offset.GetQ7_8(),
-      {min_element_gain_offset.GetQ7_8(), max_element_gain_offset.GetQ7_8()},
-      "default_element_gain_offset"));
-
   return ElementGainOffsetConfig(RangeType{
       .default_element_gain_offset = default_element_gain_offset,
       .min_element_gain_offset = min_element_gain_offset,
@@ -148,7 +140,7 @@ ElementGainOffsetConfig::CreateFromBuffer(ReadBitBuffer& rb) {
     RETURN_IF_NOT_OK(rb.ReadSigned16(default_element_gain_offset_q78));
     RETURN_IF_NOT_OK(rb.ReadSigned16(min_element_gain_offset_q78));
     RETURN_IF_NOT_OK(rb.ReadSigned16(max_element_gain_offset_q78));
-    return CreateRangeType(
+    return MakeRangeType(
         QFormatOrFloatingPoint::MakeFromQ7_8(default_element_gain_offset_q78),
         QFormatOrFloatingPoint::MakeFromQ7_8(min_element_gain_offset_q78),
         QFormatOrFloatingPoint::MakeFromQ7_8(max_element_gain_offset_q78));
@@ -166,6 +158,23 @@ ElementGainOffsetConfig::CreateFromBuffer(ReadBitBuffer& rb) {
   RETURN_IF_NOT_OK(rb.ReadUint8Span(MakeSpan(element_gain_offset_bytes)));
   return CreateExtensionType(element_gain_offset_config_type,
                              element_gain_offset_bytes);
+}
+
+std::optional<QFormatOrFloatingPoint>
+ElementGainOffsetConfig::GetDefaultElementGainOffset() const {
+  return std::visit(
+      absl::Overload{
+          [](const ValueType& value) -> std::optional<QFormatOrFloatingPoint> {
+            return value.element_gain_offset;
+          },
+          [](const RangeType& range) -> std::optional<QFormatOrFloatingPoint> {
+            return range.default_element_gain_offset;
+          },
+          [](const ExtensionType&) -> std::optional<QFormatOrFloatingPoint> {
+            return std::nullopt;
+          },
+      },
+      element_gain_offset_config_data_);
 }
 
 absl::Status ElementGainOffsetConfig::Write(WriteBitBuffer& wb) const {

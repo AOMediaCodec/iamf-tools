@@ -1793,7 +1793,7 @@ TEST(Generate, CopiesRenderingConfigWithElementGainOffsetRangeQ78) {
   const auto& generated_rendering_config =
       generated_obus.front().sub_mixes_[0].audio_elements[0].rendering_config;
   EXPECT_EQ(generated_rendering_config.element_gain_offset_config,
-            *ElementGainOffsetConfig::CreateRangeType(
+            ElementGainOffsetConfig::MakeRangeType(
                 QFormatOrFloatingPoint::MakeFromQ7_8(256),
                 QFormatOrFloatingPoint::MakeFromQ7_8(0),
                 QFormatOrFloatingPoint::MakeFromQ7_8(512)));
