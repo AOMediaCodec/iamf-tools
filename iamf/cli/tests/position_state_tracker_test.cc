@@ -206,6 +206,22 @@ absl::Status AddBlockWith(PositionStateTracker& tracker,
   return tracker.AddBlock({std::move(obu), start_timestamp, end_timestamp});
 }
 
+absl::Status AddPolarStepBlock(PositionStateTracker& tracker,
+                               const PolarParamDefinition& def,
+                               InternalTimestamp start_timestamp,
+                               InternalTimestamp end_timestamp,
+                               const PolarPosition& position) {
+  const auto duration =
+      static_cast<DecodedUleb128>(end_timestamp - start_timestamp);
+  absl::StatusOr<SubblockSchedule> schedule =
+      SubblockSchedule::CreateWithConstantSubblockDuration(duration, duration);
+  if (!schedule.ok()) {
+    return schedule.status();
+  }
+  return AddBlockWith(tracker, def, &*schedule, start_timestamp, end_timestamp,
+                      PolarStepFactory({position}));
+}
+
 TEST(PositionStateTrackerCreate, AcceptsAllSixParamTypesAtBoundaries) {
   PolarParamDefinition polar_min(MakeBaseArgs());
   polar_min.default_azimuth_ = -180;
@@ -646,12 +662,145 @@ TEST(PositionStateTrackerFindSegmentsStartingIn,
   EXPECT_THAT(output_segments, IsEmpty());
 }
 
-TEST(PositionStateTrackerStubs, AdvanceToIsNoOp) {
+TEST(PositionStateTrackerAdvanceTo,
+     EnforcesMonotonicCutoffOnQueriesAndAddBlock) {
+  const PolarParamDefinition def(MakeBaseArgs());
   absl::StatusOr<PositionStateTracker> tracker =
-      PositionStateTracker::Create(PolarParamDefinition(MakeBaseArgs()));
+      PositionStateTracker::Create(def);
+  absl::StatusOr<ResolvedPolarPositions> stale_pos =
+      ResolvedPolarPositions::Create(MakeStepPolar(170, 80, 120));
   ASSERT_THAT(tracker, IsOk());
+  ASSERT_THAT(stale_pos, IsOk());
+  const PolarPosition pos1 = MakeStepPolar(30, 15, 40);
+  const PolarPosition pos2 = MakeStepPolar(-60, -20, 80);
 
-  tracker->AdvanceTo(100);
+  tracker->AdvanceTo(-480);
+  tracker->AdvanceTo(-960);
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker, -481, 0),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(AddPolarStepBlock(*tracker, def, -481, 0, pos1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(AddPolarStepBlock(*tracker, def, -480, 0, pos1), IsOk());
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker, -480, 0),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(480, pos1))));
+
+  tracker->AdvanceTo(960);
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker, 0, 960),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(AddPolarStepBlock(*tracker, def, 959, 1919, pos1),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(AddPolarStepBlock(*tracker, def, 960, 1920, pos1), IsOk());
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(960, pos1))));
+
+  tracker->AdvanceTo(480);
+  std::vector<PositionSegment> output_segments = {{123, *stale_pos}};
+  EXPECT_THAT(tracker->FindSegmentsStartingIn(480, 960, output_segments),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(output_segments, IsEmpty());
+  EXPECT_THAT(AddPolarStepBlock(*tracker, def, 480, 1440, pos2),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(960, pos1))));
+}
+
+TEST(PositionStateTrackerAdvanceTo,
+     SkipsStraddlingSubblocksAndEmitsRemainderOrEmpty) {
+  absl::StatusOr<SubblockSchedule> multi_sched =
+      SubblockSchedule::CreateWithVariableSubblockDuration({500, 900, 520});
+  ASSERT_THAT(multi_sched, IsOk());
+  const PolarParamDefinition def(MakeBaseArgs());
+  absl::StatusOr<PositionStateTracker> tracker1 =
+      PositionStateTracker::Create(def);
+  absl::StatusOr<PositionStateTracker> tracker2 =
+      PositionStateTracker::Create(def);
+  ASSERT_THAT(tracker1, IsOk());
+  ASSERT_THAT(tracker2, IsOk());
+  const PolarPosition pos1 = MakeStepPolar(10, 5, 10);
+  const PolarPosition pos2 = MakeStepPolar(20, -5, 20);
+  const PolarPosition pos3 = MakeStepPolar(-30, 15, 30);
+  ASSERT_THAT(AddBlockWith(*tracker1, def, &*multi_sched, 0, 1920,
+                           PolarStepFactory({pos1, pos2, pos3})),
+              IsOk());
+  ASSERT_THAT(AddPolarStepBlock(*tracker2, def, 0, 2880, pos1), IsOk());
+  const PositionStateTracker& const_tracker1 = *tracker1;
+
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker1, 0, 960),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(500, pos1),
+                                       PolarSegmentIs(900, pos2))));
+  tracker1->AdvanceTo(960);
+  EXPECT_THAT(QuerySegmentsStartingIn(const_tracker1, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(520, pos3))));
+
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker2, 0, 960),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(2880, pos1))));
+  tracker2->AdvanceTo(960);
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker2, 960, 1920),
+              IsOkAndHolds(IsEmpty()));
+  tracker2->AdvanceTo(1920);
+  EXPECT_THAT(QuerySegmentsStartingIn(*tracker2, 1920, 2880),
+              IsOkAndHolds(IsEmpty()));
+}
+
+TEST(PositionStateTrackerAdvanceTo,
+     EmitsDefaultGapAfterStraddlingSubblockEndsMidFrame) {
+  PolarParamDefinition def(MakeBaseArgs());
+  def.default_azimuth_ = -45;
+  def.default_elevation_ = 20;
+  def.default_distance_ = 60;
+  absl::StatusOr<PositionStateTracker> trailing =
+      PositionStateTracker::Create(def);
+  absl::StatusOr<PositionStateTracker> interior =
+      PositionStateTracker::Create(def);
+  ASSERT_THAT(trailing, IsOk());
+  ASSERT_THAT(interior, IsOk());
+  const PolarPosition default_pos = MakeStepPolar(-45, 20, 60);
+  const PolarPosition pos1 = MakeStepPolar(15, -10, 30);
+  const PolarPosition pos2 = MakeStepPolar(90, 40, 100);
+  ASSERT_THAT(AddPolarStepBlock(*trailing, def, 0, 1400, pos1), IsOk());
+  ASSERT_THAT(AddPolarStepBlock(*interior, def, 0, 1200, pos1), IsOk());
+  ASSERT_THAT(AddPolarStepBlock(*interior, def, 1500, 1920, pos2), IsOk());
+
+  trailing->AdvanceTo(960);
+  interior->AdvanceTo(960);
+
+  EXPECT_THAT(QuerySegmentsStartingIn(*trailing, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(520, default_pos))));
+  EXPECT_THAT(QuerySegmentsStartingIn(*interior, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(300, default_pos),
+                                       PolarSegmentIs(420, pos2))));
+}
+
+TEST(PositionStateTrackerAdvanceTo,
+     EnforcesExactCutoffBoundaryAndRejectsSkippedFrameStraddle) {
+  const PolarParamDefinition def(MakeBaseArgs());
+  absl::StatusOr<PositionStateTracker> boundary =
+      PositionStateTracker::Create(def);
+  absl::StatusOr<PositionStateTracker> skipped =
+      PositionStateTracker::Create(def);
+  ASSERT_THAT(boundary, IsOk());
+  ASSERT_THAT(skipped, IsOk());
+  const PolarPosition pos1 = MakeStepPolar(25, 10, 40);
+  const PolarPosition pos2 = MakeStepPolar(-75, -30, 90);
+  ASSERT_THAT(AddPolarStepBlock(*boundary, def, 0, 960, pos1), IsOk());
+  ASSERT_THAT(AddPolarStepBlock(*boundary, def, 960, 1920, pos2), IsOk());
+  ASSERT_THAT(AddPolarStepBlock(*skipped, def, 0, 2880, pos1), IsOk());
+
+  boundary->AdvanceTo(959);
+  EXPECT_THAT(QuerySegmentsStartingIn(*boundary, 959, 960),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(QuerySegmentsStartingIn(*boundary, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(960, pos2))));
+
+  boundary->AdvanceTo(960);
+  EXPECT_THAT(QuerySegmentsStartingIn(*boundary, 959, 960),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(QuerySegmentsStartingIn(*boundary, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(960, pos2))));
+
+  skipped->AdvanceTo(960);
+  EXPECT_THAT(QuerySegmentsStartingIn(*skipped, 1920, 2880),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 }  // namespace

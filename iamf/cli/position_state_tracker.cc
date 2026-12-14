@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/string_view.h"
 #include "iamf/cli/parameter_block_queue.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/cli/resolved_position_data.h"
@@ -197,6 +199,17 @@ absl::Status ValidateSubblocks(const ParameterBlockObu& obu,
   return absl::OkStatus();
 }
 
+absl::Status ValidateNotBeforeCutoff(
+    InternalTimestamp timestamp,
+    std::optional<InternalTimestamp> advanced_to_timestamp,
+    absl::string_view context) {
+  if (!advanced_to_timestamp.has_value()) {
+    return absl::OkStatus();
+  }
+  return Validate(timestamp, std::greater_equal<InternalTimestamp>{},
+                  *advanced_to_timestamp, context);
+}
+
 absl::StatusOr<ResolvedPositionData> ResolveStepSubblock(
     const ParameterData& subblock, bool is_polar) {
   if (is_polar) {
@@ -230,11 +243,20 @@ absl::Status AppendDefaultGapSegment(
 
 absl::Status AppendOverlappingEntry(
     const PositionEntry& entry, InternalTimestamp start_timestamp,
+    std::optional<InternalTimestamp> advanced_to_timestamp,
     const ResolvedPositionData& default_position, InternalTimestamp& cursor,
     std::vector<PositionStateTracker::PositionSegment>& output_segments) {
   if (entry.start_timestamp() < start_timestamp) {
-    return absl::InvalidArgumentError(
-        "Query starts strictly inside a queued subblock.");
+    // Only an entry already emitted uncut in an earlier frame may straddle
+    // `start_timestamp`; require an exact `AdvanceTo(start_timestamp)` cutoff
+    // to catch skipped frames, then resume scanning at its end.
+    if (advanced_to_timestamp != start_timestamp) {
+      return absl::InvalidArgumentError(
+          "Query starts strictly inside a queued subblock without matching "
+          "AdvanceTo cutoff.");
+    }
+    cursor = entry.end_timestamp();
+    return absl::OkStatus();
   }
   if (entry.start_timestamp() > cursor) {
     ABSL_RETURN_IF_ERROR(AppendDefaultGapSegment(
@@ -255,11 +277,13 @@ absl::Status AppendSegmentsStartingIn(
     const ParameterBlockQueue<ResolvedPositionData>& queue,
     const ResolvedPositionData& default_position,
     InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+    std::optional<InternalTimestamp> advanced_to_timestamp,
     std::vector<PositionStateTracker::PositionSegment>& output_segments) {
   InternalTimestamp cursor = start_timestamp;
   ABSL_RETURN_IF_ERROR(queue.ForEachEntryOverlappingWindow(
       start_timestamp, end_timestamp, [&](const PositionEntry& entry) {
-        return AppendOverlappingEntry(entry, start_timestamp, default_position,
+        return AppendOverlappingEntry(entry, start_timestamp,
+                                      advanced_to_timestamp, default_position,
                                       cursor, output_segments);
       }));
   if (cursor < end_timestamp) {
@@ -294,10 +318,13 @@ absl::Status PositionStateTracker::AddBlock(
   ABSL_RETURN_IF_ERROR(
       ValidateBlockHeader(block, parameter_id_, param_definition_type_));
   const ParameterBlockObu& obu = *block.obu;
-  ABSL_RETURN_IF_ERROR(ValidateSubblocks(obu, param_definition_type_));
+  ABSL_RETURN_IF_ERROR(ValidateNotBeforeCutoff(block.start_timestamp,
+                                               advanced_to_timestamp_,
+                                               "block start_timestamp >= "));
   if (obu.subblocks_.size() > kMaxParameterBlockQueueEntries - queue_.Size()) {
     return absl::ResourceExhaustedError("Queue capacity exceeded.");
   }
+  ABSL_RETURN_IF_ERROR(ValidateSubblocks(obu, param_definition_type_));
   // Subblocks are contiguous with positive durations, so `queue_.AddEntry()`
   // on subblock 0 enforces monotonicity atomically before mutating `queue_`.
   const bool is_polar = IsPolarType(param_definition_type_);
@@ -324,18 +351,27 @@ absl::Status PositionStateTracker::FindSegmentsStartingIn(
   output_segments.clear();
   ABSL_RETURN_IF_ERROR(Validate(start_timestamp, std::less<InternalTimestamp>{},
                                 end_timestamp, "query start_timestamp < "));
-  const absl::Status status =
-      AppendSegmentsStartingIn(queue_, default_position_, start_timestamp,
-                               end_timestamp, output_segments);
+  ABSL_RETURN_IF_ERROR(ValidateNotBeforeCutoff(
+      start_timestamp, advanced_to_timestamp_, "query start_timestamp >= "));
+  const absl::Status status = AppendSegmentsStartingIn(
+      queue_, default_position_, start_timestamp, end_timestamp,
+      advanced_to_timestamp_, output_segments);
   if (!status.ok()) {
     output_segments.clear();
   }
   return status;
 }
 
-void PositionStateTracker::AdvanceTo(InternalTimestamp /*cutoff_timestamp*/) {
-  // Implemented in a follow-up CL.
-  static_cast<void>(advanced_to_timestamp_);
+void PositionStateTracker::AdvanceTo(InternalTimestamp cutoff_timestamp) {
+  if (advanced_to_timestamp_.has_value() &&
+      cutoff_timestamp <= *advanced_to_timestamp_) {
+    return;
+  }
+  advanced_to_timestamp_ = cutoff_timestamp;
+  // TODO(b/597062419): Add unit tests verifying capacity reclamation via
+  // `EvictExpiredEntries()` once `ParameterBlockQueue` supports a runtime
+  // capacity limit.
+  queue_.EvictExpiredEntries(cutoff_timestamp);
 }
 
 }  // namespace iamf_tools
