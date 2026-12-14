@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <utility>
 #include <variant>
@@ -210,6 +211,64 @@ absl::StatusOr<ResolvedPositionData> ResolveStepSubblock(
                                             cartesian_data->second_position());
 }
 
+absl::Status AppendDefaultGapSegment(
+    InternalTimestamp gap_start, InternalTimestamp gap_end,
+    const ResolvedPositionData& default_position,
+    std::vector<PositionStateTracker::PositionSegment>& output_segments) {
+  const uint64_t duration =
+      static_cast<uint64_t>(gap_end) - static_cast<uint64_t>(gap_start);
+  ABSL_RETURN_IF_ERROR(
+      Validate(duration, std::less_equal<uint64_t>{},
+               static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()),
+               "gap duration <= "));
+  output_segments.push_back(PositionStateTracker::PositionSegment{
+      .duration = static_cast<uint32_t>(duration),
+      .position_data = default_position,
+  });
+  return absl::OkStatus();
+}
+
+absl::Status AppendOverlappingEntry(
+    const PositionEntry& entry, InternalTimestamp start_timestamp,
+    const ResolvedPositionData& default_position, InternalTimestamp& cursor,
+    std::vector<PositionStateTracker::PositionSegment>& output_segments) {
+  if (entry.start_timestamp() < start_timestamp) {
+    return absl::InvalidArgumentError(
+        "Query starts strictly inside a queued subblock.");
+  }
+  if (entry.start_timestamp() > cursor) {
+    ABSL_RETURN_IF_ERROR(AppendDefaultGapSegment(
+        cursor, entry.start_timestamp(), default_position, output_segments));
+  }
+  // `AddBlock()` derives each entry's span from a `DecodedUleb128` (`uint32_t`)
+  // subblock duration, so the difference always fits in `uint32_t`.
+  output_segments.push_back(PositionStateTracker::PositionSegment{
+      .duration = static_cast<uint32_t>(entry.end_timestamp() -
+                                        entry.start_timestamp()),
+      .position_data = entry.data(),
+  });
+  cursor = entry.end_timestamp();
+  return absl::OkStatus();
+}
+
+absl::Status AppendSegmentsStartingIn(
+    const ParameterBlockQueue<ResolvedPositionData>& queue,
+    const ResolvedPositionData& default_position,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+    std::vector<PositionStateTracker::PositionSegment>& output_segments) {
+  InternalTimestamp cursor = start_timestamp;
+  ABSL_RETURN_IF_ERROR(queue.ForEachEntryOverlappingWindow(
+      start_timestamp, end_timestamp, [&](const PositionEntry& entry) {
+        return AppendOverlappingEntry(entry, start_timestamp, default_position,
+                                      cursor, output_segments);
+      }));
+  if (cursor < end_timestamp) {
+    ABSL_RETURN_IF_ERROR(AppendDefaultGapSegment(
+        cursor, end_timestamp, default_position, output_segments));
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 PositionStateTracker::PositionStateTracker(
@@ -260,18 +319,23 @@ absl::Status PositionStateTracker::AddBlock(
 }
 
 absl::Status PositionStateTracker::FindSegmentsStartingIn(
-    InternalTimestamp /*start_timestamp*/, InternalTimestamp /*end_timestamp*/,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
     std::vector<PositionSegment>& output_segments) const {
-  // Implemented in a follow-up CL.
   output_segments.clear();
-  static_cast<void>(default_position_);
-  static_cast<void>(advanced_to_timestamp_);
-  return absl::UnimplementedError(
-      "FindSegmentsStartingIn is not yet implemented.");
+  ABSL_RETURN_IF_ERROR(Validate(start_timestamp, std::less<InternalTimestamp>{},
+                                end_timestamp, "query start_timestamp < "));
+  const absl::Status status =
+      AppendSegmentsStartingIn(queue_, default_position_, start_timestamp,
+                               end_timestamp, output_segments);
+  if (!status.ok()) {
+    output_segments.clear();
+  }
+  return status;
 }
 
 void PositionStateTracker::AdvanceTo(InternalTimestamp /*cutoff_timestamp*/) {
   // Implemented in a follow-up CL.
+  static_cast<void>(advanced_to_timestamp_);
 }
 
 }  // namespace iamf_tools
