@@ -274,6 +274,15 @@ class LookupTables {
         {AMBISONICS_PRESET_BEST_PRACTICE_FOR_ORDER1, kBestPracticeForOrder1},
         {AMBISONICS_PRESET_BEST_PRACTICE_FOR_ORDER2, kBestPracticeForOrder2},
         {AMBISONICS_PRESET_BEST_PRACTICE_FOR_ORDER3, kBestPracticeForOrder3},
+        {AMBISONICS_PRESET_BEST_PRACTICE_FOR_ORDER4, kBestPracticeForOrder4},
+        {AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER1,
+         kBestPracticeForHorizontalOrder1},
+        {AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER2,
+         kBestPracticeForHorizontalOrder2},
+        {AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER3,
+         kBestPracticeForHorizontalOrder3},
+        {AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER4,
+         kBestPracticeForHorizontalOrder4},
     });
   }();
 };

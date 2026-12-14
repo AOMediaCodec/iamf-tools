@@ -58,6 +58,21 @@ TEST(ProtoToAmbisonicsPreset, ConvertsAllPresets) {
   EXPECT_THAT(
       ProtoToAmbisonicsPreset(AMBISONICS_PRESET_BEST_PRACTICE_FOR_ORDER3),
       IsOkAndHolds(kBestPracticeForOrder3));
+  EXPECT_THAT(
+      ProtoToAmbisonicsPreset(AMBISONICS_PRESET_BEST_PRACTICE_FOR_ORDER4),
+      IsOkAndHolds(kBestPracticeForOrder4));
+  EXPECT_THAT(ProtoToAmbisonicsPreset(
+                  AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER1),
+              IsOkAndHolds(kBestPracticeForHorizontalOrder1));
+  EXPECT_THAT(ProtoToAmbisonicsPreset(
+                  AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER2),
+              IsOkAndHolds(kBestPracticeForHorizontalOrder2));
+  EXPECT_THAT(ProtoToAmbisonicsPreset(
+                  AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER3),
+              IsOkAndHolds(kBestPracticeForHorizontalOrder3));
+  EXPECT_THAT(ProtoToAmbisonicsPreset(
+                  AMBISONICS_PRESET_BEST_PRACTICE_FOR_HORIZONTAL_ORDER4),
+              IsOkAndHolds(kBestPracticeForHorizontalOrder4));
 }
 
 TEST(ProtoToAmbisonicsPreset, UnspecifiedOrInvalidReturnsError) {
