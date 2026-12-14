@@ -81,6 +81,59 @@ CartesianPosition MakeStepCartesian(int16_t x, int16_t y, int16_t z) {
           .z = AnimatedParameterData<int16_t>::MakeStep(z)};
 }
 
+struct BezierPoint {
+  int16_t end;
+  int16_t control;
+  uint8_t relative_time;
+};
+
+PolarPosition LinearPolar(int16_t start_az, int16_t end_az, int8_t start_el,
+                          int8_t end_el, uint8_t start_dist, uint8_t end_dist) {
+  return {AnimatedParameterData<int16_t>::MakeLinear(start_az, end_az),
+          AnimatedParameterData<int8_t>::MakeLinear(start_el, end_el),
+          AnimatedParameterData<uint8_t>::MakeLinear(start_dist, end_dist)};
+}
+
+PolarPosition InterLinearPolar(int16_t azimuth, int8_t elevation,
+                               uint8_t distance) {
+  return {AnimatedParameterData<int16_t>::MakeInterLinear(azimuth),
+          AnimatedParameterData<int8_t>::MakeInterLinear(elevation),
+          AnimatedParameterData<uint8_t>::MakeInterLinear(distance)};
+}
+
+CartesianPosition LinearCartesian(int16_t x0, int16_t x1, int16_t y0,
+                                  int16_t y1, int16_t z0, int16_t z1) {
+  return {AnimatedParameterData<int16_t>::MakeLinear(x0, x1),
+          AnimatedParameterData<int16_t>::MakeLinear(y0, y1),
+          AnimatedParameterData<int16_t>::MakeLinear(z0, z1)};
+}
+
+CartesianPosition InterLinearCartesian(int16_t x, int16_t y, int16_t z) {
+  return {AnimatedParameterData<int16_t>::MakeInterLinear(x),
+          AnimatedParameterData<int16_t>::MakeInterLinear(y),
+          AnimatedParameterData<int16_t>::MakeInterLinear(z)};
+}
+
+CartesianPosition BezierCartesian(int16_t x0, BezierPoint x, int16_t y0,
+                                  BezierPoint y, int16_t z0, BezierPoint z) {
+  return {AnimatedParameterData<int16_t>::MakeBezier(x0, x.end, x.control,
+                                                     x.relative_time),
+          AnimatedParameterData<int16_t>::MakeBezier(y0, y.end, y.control,
+                                                     y.relative_time),
+          AnimatedParameterData<int16_t>::MakeBezier(z0, z.end, z.control,
+                                                     z.relative_time)};
+}
+
+CartesianPosition InterBezierCartesian(BezierPoint x, BezierPoint y,
+                                       BezierPoint z) {
+  return {AnimatedParameterData<int16_t>::MakeInterBezier(x.end, x.control,
+                                                          x.relative_time),
+          AnimatedParameterData<int16_t>::MakeInterBezier(y.end, y.control,
+                                                          y.relative_time),
+          AnimatedParameterData<int16_t>::MakeInterBezier(z.end, z.control,
+                                                          z.relative_time)};
+}
+
 auto PolarStepFactory(std::vector<PolarPosition> positions) {
   return [positions = std::move(positions),
           index = size_t{0}]() mutable -> SubblockOr {
@@ -144,41 +197,28 @@ auto CartesianSegmentIs(
                          second)))));
 }
 
-auto PolarFactory(AnimationType animation_type, bool is_dual) {
-  return [animation_type, is_dual]() -> SubblockOr {
-    PolarPosition pos;
-    if (animation_type != kStep) {
-      pos = {AnimatedParameterData<int16_t>::MakeInterLinear(10),
-             AnimatedParameterData<int8_t>::MakeInterLinear(5),
-             AnimatedParameterData<uint8_t>::MakeInterLinear(1)};
-    }
-    absl::StatusOr<PolarPositionData> data =
-        is_dual ? PolarPositionData::CreateDual(animation_type, pos, pos)
-                : PolarPositionData::Create(animation_type, pos);
-    if (!data.ok()) {
-      return data.status();
-    }
-    return std::make_unique<PolarPositionData>(*std::move(data));
+template <typename T>
+SubblockOr ToSubblock(absl::StatusOr<T> data) {
+  if (!data.ok()) {
+    return data.status();
+  }
+  return std::make_unique<T>(*std::move(data));
+}
+
+auto StepPolarFactory(bool is_dual) {
+  return [is_dual]() -> SubblockOr {
+    const PolarPosition pos;
+    return ToSubblock(is_dual ? PolarPositionData::CreateDual(kStep, pos, pos)
+                              : PolarPositionData::Create(kStep, pos));
   };
 }
 
-auto CartesianFactory(AnimationType animation_type, CartesianBitDepth bit_depth,
-                      bool is_dual) {
-  return [animation_type, bit_depth, is_dual]() -> SubblockOr {
-    const AnimatedParameterData<int16_t> curve =
-        animation_type == kStep ? AnimatedParameterData<int16_t>::MakeStep(10)
-        : animation_type == kInterLinear
-            ? AnimatedParameterData<int16_t>::MakeInterLinear(10)
-            : AnimatedParameterData<int16_t>::MakeInterBezier(10, 5, 128);
-    const CartesianPosition pos{curve, curve, curve};
-    absl::StatusOr<CartesianPositionData> data =
-        is_dual ? CartesianPositionData::CreateDual(animation_type, bit_depth,
-                                                    pos, pos)
-                : CartesianPositionData::Create(animation_type, bit_depth, pos);
-    if (!data.ok()) {
-      return data.status();
-    }
-    return std::make_unique<CartesianPositionData>(*std::move(data));
+auto StepCartesianFactory(CartesianBitDepth bit_depth, bool is_dual) {
+  return [bit_depth, is_dual]() -> SubblockOr {
+    const CartesianPosition pos = MakeStepCartesian(10, 10, 10);
+    return ToSubblock(
+        is_dual ? CartesianPositionData::CreateDual(kStep, bit_depth, pos, pos)
+                : CartesianPositionData::Create(kStep, bit_depth, pos));
   };
 }
 
@@ -220,6 +260,74 @@ absl::Status AddPolarStepBlock(PositionStateTracker& tracker,
   }
   return AddBlockWith(tracker, def, &*schedule, start_timestamp, end_timestamp,
                       PolarStepFactory({position}));
+}
+
+template <typename Position, typename MakeData>
+absl::Status AddPositionBlock(PositionStateTracker& tracker,
+                              const ParamDefinition& param_def,
+                              InternalTimestamp start_timestamp,
+                              DecodedUleb128 subblock_duration,
+                              const std::vector<Position>& first_positions,
+                              const std::vector<Position>& second_positions,
+                              MakeData make_data) {
+  const auto total_duration =
+      static_cast<DecodedUleb128>(subblock_duration * first_positions.size());
+  absl::StatusOr<SubblockSchedule> schedule =
+      SubblockSchedule::CreateWithConstantSubblockDuration(total_duration,
+                                                           subblock_duration);
+  if (!schedule.ok()) {
+    return schedule.status();
+  }
+  size_t index = 0;
+  return AddBlockWith(
+      tracker, param_def, &*schedule, start_timestamp,
+      start_timestamp + static_cast<InternalTimestamp>(total_duration), [&]() {
+        const size_t current = index++;
+        return make_data(
+            first_positions[current],
+            second_positions.empty() ? nullptr : &second_positions[current]);
+      });
+}
+
+absl::Status AddPolarBlock(
+    PositionStateTracker& tracker, const ParamDefinition& param_def,
+    InternalTimestamp start_timestamp, DecodedUleb128 subblock_duration,
+    const std::vector<PolarPosition>& first_positions,
+    const std::vector<PolarPosition>& second_positions = {}) {
+  return AddPositionBlock(
+      tracker, param_def, start_timestamp, subblock_duration, first_positions,
+      second_positions,
+      [](const PolarPosition& first, const PolarPosition* second) {
+        const AnimationType animation_type = first.azimuth.animation_type();
+        return ToSubblock(
+            second
+                ? PolarPositionData::CreateDual(animation_type, first, *second)
+                : PolarPositionData::Create(animation_type, first));
+      });
+}
+
+absl::Status AddCartesianBlock(
+    PositionStateTracker& tracker, const ParamDefinition& param_def,
+    InternalTimestamp start_timestamp, DecodedUleb128 subblock_duration,
+    const std::vector<CartesianPosition>& first_positions,
+    const std::vector<CartesianPosition>& second_positions = {}) {
+  const CartesianBitDepth bit_depth =
+      (param_def.GetType() == ParamDefinition::kParameterDefinitionCart8 ||
+       param_def.GetType() == ParamDefinition::kParameterDefinitionDualCart8)
+          ? k8Bit
+          : k16Bit;
+  return AddPositionBlock(
+      tracker, param_def, start_timestamp, subblock_duration, first_positions,
+      second_positions,
+      [bit_depth](const CartesianPosition& first,
+                  const CartesianPosition* second) {
+        const AnimationType animation_type = first.x.animation_type();
+        return ToSubblock(second
+                              ? CartesianPositionData::CreateDual(
+                                    animation_type, bit_depth, first, *second)
+                              : CartesianPositionData::Create(
+                                    animation_type, bit_depth, first));
+      });
 }
 
 TEST(PositionStateTrackerCreate, AcceptsAllSixParamTypesAtBoundaries) {
@@ -299,7 +407,7 @@ TEST(PositionStateTrackerAddBlock, AcceptsStepBlocksAcrossAllTypesAndModes) {
   ASSERT_THAT(mode0, IsOk());
 
   // Mode 0: negative timestamps, contiguous, gapped, and max boundary.
-  const auto step = PolarFactory(kStep, false);
+  const auto step = StepPolarFactory(false);
   EXPECT_THAT(AddBlockWith(*mode0, mode0_def, nullptr, -100, 0, step), IsOk());
   EXPECT_THAT(AddBlockWith(*mode0, mode0_def, nullptr, 0, 100, step), IsOk());
   EXPECT_THAT(AddBlockWith(*mode0, mode0_def, nullptr, 250, 350, step), IsOk());
@@ -318,17 +426,16 @@ TEST(PositionStateTrackerAddBlock, AcceptsStepBlocksAcrossAllTypesAndModes) {
     EXPECT_THAT(AddBlockWith(*tracker, def, &*var_sched, 0, 100, subblock_fn),
                 IsOk());
   };
-  check_mode1(PolarParamDefinition(MakeBaseArgs()), PolarFactory(kStep, false));
-  check_mode1(DualPolarParamDefinition(MakeBaseArgs()),
-              PolarFactory(kStep, true));
+  check_mode1(PolarParamDefinition(MakeBaseArgs()), StepPolarFactory(false));
+  check_mode1(DualPolarParamDefinition(MakeBaseArgs()), StepPolarFactory(true));
   check_mode1(Cart8ParamDefinition(MakeBaseArgs()),
-              CartesianFactory(kStep, k8Bit, false));
+              StepCartesianFactory(k8Bit, false));
   check_mode1(DualCart8ParamDefinition(MakeBaseArgs()),
-              CartesianFactory(kStep, k8Bit, true));
+              StepCartesianFactory(k8Bit, true));
   check_mode1(Cart16ParamDefinition(MakeBaseArgs()),
-              CartesianFactory(kStep, k16Bit, false));
+              StepCartesianFactory(k16Bit, false));
   check_mode1(DualCart16ParamDefinition(MakeBaseArgs()),
-              CartesianFactory(kStep, k16Bit, true));
+              StepCartesianFactory(k16Bit, true));
 }
 
 TEST(PositionStateTrackerAddBlock, RejectsMalformedHeadersAndTimestamps) {
@@ -343,7 +450,7 @@ TEST(PositionStateTrackerAddBlock, RejectsMalformedHeadersAndTimestamps) {
       PositionStateTracker::Create(cart8_def);
   ASSERT_THAT(polar, IsOk());
   ASSERT_THAT(cart8, IsOk());
-  const auto polar_step = PolarFactory(kStep, false);
+  const auto polar_step = StepPolarFactory(false);
 
   EXPECT_THAT(polar->AddBlock({nullptr, 0, 100}),
               StatusIs(absl::StatusCode::kInvalidArgument));
@@ -351,14 +458,14 @@ TEST(PositionStateTrackerAddBlock, RejectsMalformedHeadersAndTimestamps) {
                            &*schedule, 0, 100, polar_step),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*polar, DualPolarParamDefinition(MakeBaseArgs()),
-                           &*schedule, 0, 100, PolarFactory(kStep, true)),
+                           &*schedule, 0, 100, StepPolarFactory(true)),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*polar, MixGainParamDefinition(MakeBaseArgs()),
                            &*schedule, 0, 100, polar_step),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(
       AddBlockWith(*cart8, Cart16ParamDefinition(MakeBaseArgs()), &*schedule, 0,
-                   100, CartesianFactory(kStep, k16Bit, false)),
+                   100, StepCartesianFactory(k16Bit, false)),
       StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*polar, polar_def, &*schedule, 100, 100, polar_step),
               StatusIs(absl::StatusCode::kInvalidArgument));
@@ -378,7 +485,7 @@ TEST(PositionStateTrackerAddBlock, RejectsMalformedHeadersAndTimestamps) {
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-TEST(PositionStateTrackerAddBlock, RejectsMalformedAndUnsupportedSubblocks) {
+TEST(PositionStateTrackerAddBlock, RejectsMalformedSubblocks) {
   absl::StatusOr<SubblockSchedule> schedule =
       SubblockSchedule::CreateWithConstantSubblockDuration(100, 100);
   ASSERT_THAT(schedule, IsOk());
@@ -407,32 +514,23 @@ TEST(PositionStateTrackerAddBlock, RejectsMalformedAndUnsupportedSubblocks) {
                            []() -> SubblockOr { return nullptr; }),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*polar, polar_def, &*schedule, 0, 100,
-                           PolarFactory(kStep, true)),
+                           StepPolarFactory(true)),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*dual_polar, dual_polar_def, &*schedule, 0, 100,
-                           PolarFactory(kStep, false)),
+                           StepPolarFactory(false)),
               StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(AddBlockWith(*polar, polar_def, &*schedule, 0, 100,
-                           PolarFactory(kInterLinear, false)),
-              StatusIs(absl::StatusCode::kUnimplemented));
   EXPECT_THAT(AddBlockWith(*cart8, cart8_def, &*schedule, 0, 100,
-                           CartesianFactory(kStep, k16Bit, false)),
+                           StepCartesianFactory(k16Bit, false)),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*cart16, cart16_def, &*schedule, 0, 100,
-                           CartesianFactory(kStep, k8Bit, false)),
+                           StepCartesianFactory(k8Bit, false)),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*cart8, cart8_def, &*schedule, 0, 100,
-                           CartesianFactory(kStep, k8Bit, true)),
+                           StepCartesianFactory(k8Bit, true)),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*dual_cart8, dual_cart8_def, &*schedule, 0, 100,
-                           CartesianFactory(kStep, k8Bit, false)),
+                           StepCartesianFactory(k8Bit, false)),
               StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(AddBlockWith(*cart8, cart8_def, &*schedule, 0, 100,
-                           CartesianFactory(kInterLinear, k8Bit, false)),
-              StatusIs(absl::StatusCode::kUnimplemented));
-  EXPECT_THAT(AddBlockWith(*cart8, cart8_def, &*schedule, 0, 100,
-                           CartesianFactory(kInterBezier, k8Bit, false)),
-              StatusIs(absl::StatusCode::kUnimplemented));
 }
 
 TEST(PositionStateTrackerAddBlock, RejectsOrderAndMidBlockFailuresAtomically) {
@@ -443,7 +541,7 @@ TEST(PositionStateTrackerAddBlock, RejectsOrderAndMidBlockFailuresAtomically) {
   absl::StatusOr<PositionStateTracker> tracker =
       PositionStateTracker::Create(def);
   ASSERT_THAT(tracker, IsOk());
-  const auto step = PolarFactory(kStep, false);
+  const auto step = StepPolarFactory(false);
   ASSERT_THAT(AddBlockWith(*tracker, def, &*schedule, 100, 200, step), IsOk());
 
   EXPECT_THAT(AddBlockWith(*tracker, def, &*schedule, 199, 299, step),
@@ -456,14 +554,6 @@ TEST(PositionStateTrackerAddBlock, RejectsOrderAndMidBlockFailuresAtomically) {
                            }),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(AddBlockWith(*tracker, def, &*schedule, 200, 300, step), IsOk());
-  EXPECT_THAT(AddBlockWith(*tracker, def, &*schedule, 300, 400,
-                           [i = 0, step]() mutable -> SubblockOr {
-                             return i++ == 0
-                                        ? step()
-                                        : PolarFactory(kInterLinear, false)();
-                           }),
-              StatusIs(absl::StatusCode::kUnimplemented));
-  EXPECT_THAT(AddBlockWith(*tracker, def, &*schedule, 300, 400, step), IsOk());
   constexpr InternalTimestamp kMinTimestamp =
       std::numeric_limits<InternalTimestamp>::min();
   EXPECT_THAT(AddBlockWith(*tracker, def, &*schedule, kMaxTimestamp - 75,
@@ -801,6 +891,186 @@ TEST(PositionStateTrackerAdvanceTo,
   skipped->AdvanceTo(960);
   EXPECT_THAT(QuerySegmentsStartingIn(*skipped, 1920, 2880),
               StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(PositionStateTrackerInterResolution,
+     ResolvesFromDefaultsAtStreamStartAndAfterGap) {
+  PolarParamDefinition polar_def(MakeBaseArgs());
+  polar_def.default_azimuth_ = -45;
+  polar_def.default_elevation_ = 30;
+  polar_def.default_distance_ = 64;
+  Cart16ParamDefinition cart_def(MakeBaseArgs());
+  cart_def.default_x_ = -1000;
+  cart_def.default_y_ = 2000;
+  cart_def.default_z_ = -3000;
+  absl::StatusOr<PositionStateTracker> polar =
+      PositionStateTracker::Create(polar_def);
+  absl::StatusOr<PositionStateTracker> cart =
+      PositionStateTracker::Create(cart_def);
+  ASSERT_THAT(polar, IsOk());
+  ASSERT_THAT(cart, IsOk());
+
+  ASSERT_THAT(AddPolarBlock(*polar, polar_def, 0, 960,
+                            {InterLinearPolar(90, -15, 100)}),
+              IsOk());
+  ASSERT_THAT(AddPolarBlock(*polar, polar_def, 1920, 960,
+                            {InterLinearPolar(-150, 75, 110)}),
+              IsOk());
+  ASSERT_THAT(AddCartesianBlock(
+                  *cart, cart_def, 0, 960,
+                  {InterBezierCartesian({4000, 1500, 64}, {-5000, -1200, 128},
+                                        {6000, 2500, 192})}),
+              IsOk());
+  ASSERT_THAT(AddCartesianBlock(*cart, cart_def, 1920, 960,
+                                {InterLinearCartesian(7000, -8000, 9000)}),
+              IsOk());
+
+  EXPECT_THAT(
+      QuerySegmentsStartingIn(*polar, 0, 2880),
+      IsOkAndHolds(ElementsAre(
+          PolarSegmentIs(960, LinearPolar(-45, 90, 30, -15, 64, 100)),
+          PolarSegmentIs(960, MakeStepPolar(-45, 30, 64)),
+          PolarSegmentIs(960, LinearPolar(-45, -150, 30, 75, 64, 110)))));
+  EXPECT_THAT(QuerySegmentsStartingIn(*cart, 0, 2880),
+              IsOkAndHolds(ElementsAre(
+                  CartesianSegmentIs(960, k16Bit,
+                                     BezierCartesian(-1000, {4000, 1500, 64},
+                                                     2000, {-5000, -1200, 128},
+                                                     -3000, {6000, 2500, 192})),
+                  CartesianSegmentIs(960, k16Bit,
+                                     MakeStepCartesian(-1000, 2000, -3000)),
+                  CartesianSegmentIs(960, k16Bit,
+                                     LinearCartesian(-1000, 7000, 2000, -8000,
+                                                     -3000, 9000)))));
+}
+
+TEST(PositionStateTrackerInterResolution,
+     ChainsWithinAndAcrossContiguousBlocks) {
+  const Cart8ParamDefinition cart_def(MakeBaseArgs());
+  const PolarParamDefinition polar_def(MakeBaseArgs());
+  absl::StatusOr<PositionStateTracker> cart =
+      PositionStateTracker::Create(cart_def);
+  absl::StatusOr<PositionStateTracker> polar =
+      PositionStateTracker::Create(polar_def);
+  ASSERT_THAT(cart, IsOk());
+  ASSERT_THAT(polar, IsOk());
+
+  ASSERT_THAT(
+      AddCartesianBlock(
+          *cart, cart_def, 0, 480,
+          {MakeStepCartesian(-10, 20, -30), InterLinearCartesian(40, -50, 60),
+           InterBezierCartesian({-70, 15, 50}, {80, -25, 110},
+                                {-90, 35, 200})}),
+      IsOk());
+  ASSERT_THAT(AddCartesianBlock(*cart, cart_def, 1440, 960,
+                                {InterLinearCartesian(100, -110, 120)}),
+              IsOk());
+  ASSERT_THAT(AddPolarBlock(
+                  *polar, polar_def, 0, 480,
+                  {MakeStepPolar(-120, 45, 30), InterLinearPolar(60, -30, 95)}),
+              IsOk());
+  ASSERT_THAT(AddPolarBlock(*polar, polar_def, 960, 960,
+                            {InterLinearPolar(150, 75, 12)}),
+              IsOk());
+
+  EXPECT_THAT(
+      QuerySegmentsStartingIn(*cart, 0, 2400),
+      IsOkAndHolds(ElementsAre(
+          CartesianSegmentIs(480, k8Bit, MakeStepCartesian(-10, 20, -30)),
+          CartesianSegmentIs(480, k8Bit,
+                             LinearCartesian(-10, 40, 20, -50, -30, 60)),
+          CartesianSegmentIs(
+              480, k8Bit,
+              BezierCartesian(40, {-70, 15, 50}, -50, {80, -25, 110}, 60,
+                              {-90, 35, 200})),
+          CartesianSegmentIs(960, k8Bit,
+                             LinearCartesian(-70, 100, 80, -110, -90, 120)))));
+  EXPECT_THAT(QuerySegmentsStartingIn(*polar, 0, 1920),
+              IsOkAndHolds(ElementsAre(
+                  PolarSegmentIs(480, MakeStepPolar(-120, 45, 30)),
+                  PolarSegmentIs(480, LinearPolar(-120, 60, 45, -30, 30, 95)),
+                  PolarSegmentIs(960, LinearPolar(60, 150, -30, 75, 95, 12)))));
+}
+
+TEST(PositionStateTrackerInterResolution,
+     ResolvesDualPolarAndDualCartesianIndependently) {
+  DualPolarParamDefinition polar_def(MakeBaseArgs());
+  polar_def.default_first_azimuth_ = 30;
+  polar_def.default_first_elevation_ = 15;
+  polar_def.default_first_distance_ = 20;
+  polar_def.default_second_azimuth_ = -110;
+  polar_def.default_second_elevation_ = -40;
+  polar_def.default_second_distance_ = 80;
+  DualCart16ParamDefinition cart_def(MakeBaseArgs());
+  cart_def.default_first_x_ = 100;
+  cart_def.default_first_y_ = -200;
+  cart_def.default_first_z_ = 300;
+  cart_def.default_second_x_ = -400;
+  cart_def.default_second_y_ = 500;
+  cart_def.default_second_z_ = -600;
+  absl::StatusOr<PositionStateTracker> polar =
+      PositionStateTracker::Create(polar_def);
+  absl::StatusOr<PositionStateTracker> cart =
+      PositionStateTracker::Create(cart_def);
+  ASSERT_THAT(polar, IsOk());
+  ASSERT_THAT(cart, IsOk());
+
+  ASSERT_THAT(
+      AddPolarBlock(
+          *polar, polar_def, 0, 960,
+          {InterLinearPolar(90, -25, 55), InterLinearPolar(-160, 50, 10)},
+          {InterLinearPolar(-35, 65, 120), InterLinearPolar(140, -80, 45)}),
+      IsOk());
+  ASSERT_THAT(AddCartesianBlock(
+                  *cart, cart_def, 0, 960,
+                  {InterBezierCartesian({1000, 400, 40}, {-2000, -800, 100},
+                                        {3000, 1200, 160}),
+                   InterLinearCartesian(-700, 800, -900)},
+                  {InterBezierCartesian({-4000, -1500, 60}, {5000, 2200, 140},
+                                        {-6000, -2800, 220}),
+                   InterLinearCartesian(1100, -1200, 1300)}),
+              IsOk());
+
+  EXPECT_THAT(QuerySegmentsStartingIn(*polar, 0, 1920),
+              IsOkAndHolds(ElementsAre(
+                  PolarSegmentIs(960, LinearPolar(30, 90, 15, -25, 20, 55),
+                                 LinearPolar(-110, -35, -40, 65, 80, 120)),
+                  PolarSegmentIs(960, LinearPolar(90, -160, -25, 50, 55, 10),
+                                 LinearPolar(-35, 140, 65, -80, 120, 45)))));
+  EXPECT_THAT(
+      QuerySegmentsStartingIn(*cart, 0, 1920),
+      IsOkAndHolds(ElementsAre(
+          CartesianSegmentIs(
+              960, k16Bit,
+              BezierCartesian(100, {1000, 400, 40}, -200, {-2000, -800, 100},
+                              300, {3000, 1200, 160}),
+              BezierCartesian(-400, {-4000, -1500, 60}, 500, {5000, 2200, 140},
+                              -600, {-6000, -2800, 220})),
+          CartesianSegmentIs(
+              960, k16Bit, LinearCartesian(1000, -700, -2000, 800, 3000, -900),
+              LinearCartesian(-4000, 1100, 5000, -1200, -6000, 1300)))));
+}
+
+TEST(PositionStateTrackerInterResolution,
+     ResolvesContiguousBlockAcrossEviction) {
+  PolarParamDefinition polar_def(MakeBaseArgs());
+  polar_def.default_azimuth_ = -20;
+  polar_def.default_elevation_ = 10;
+  polar_def.default_distance_ = 40;
+  absl::StatusOr<PositionStateTracker> polar =
+      PositionStateTracker::Create(polar_def);
+  ASSERT_THAT(polar, IsOk());
+
+  ASSERT_THAT(
+      AddPolarBlock(*polar, polar_def, 0, 960, {InterLinearPolar(80, -35, 90)}),
+      IsOk());
+  polar->AdvanceTo(960);
+  ASSERT_THAT(AddPolarBlock(*polar, polar_def, 960, 960,
+                            {InterLinearPolar(-140, 55, 15)}),
+              IsOk());
+  EXPECT_THAT(QuerySegmentsStartingIn(*polar, 960, 1920),
+              IsOkAndHolds(ElementsAre(PolarSegmentIs(
+                  960, LinearPolar(80, -140, -35, 55, 90, 15)))));
 }
 
 }  // namespace

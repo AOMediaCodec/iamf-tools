@@ -170,14 +170,12 @@ absl::Status ValidateSubblocks(const ParameterBlockObu& obu,
                            : k16Bit);
   for (const auto& subblock : obu.subblocks_) {
     ABSL_RETURN_IF_ERROR(ValidateNotNull(subblock, "subblock parameter data"));
-    AnimationType animation_type;
     if (is_polar) {
       // `GetParamDefinitionType()` verified polar subblocks without RTTI.
       const auto* polar_data =
           static_cast<const PolarPositionData*>(subblock.get());
       ABSL_RETURN_IF_ERROR(
           ValidateEqual(polar_data->is_dual(), expected_is_dual, "is_dual"));
-      animation_type = polar_data->animation_type();
     } else {
       const auto* cartesian_data =
           static_cast<const CartesianPositionData*>(subblock.get());
@@ -186,14 +184,6 @@ absl::Status ValidateSubblocks(const ParameterBlockObu& obu,
                         expected_depth, "bit_depth"));
       ABSL_RETURN_IF_ERROR(ValidateEqual(cartesian_data->is_dual(),
                                          expected_is_dual, "is_dual"));
-      animation_type = cartesian_data->animation_type();
-    }
-    if (animation_type != kStep) {
-      // Only `kStep` is supported at this stage; linear and bezier curves will
-      // be supported once `kInterLinear` and `kInterBezier` resolution is
-      // implemented.
-      return absl::UnimplementedError(
-          "Inter-block animation is not yet implemented.");
     }
   }
   return absl::OkStatus();
@@ -210,18 +200,86 @@ absl::Status ValidateNotBeforeCutoff(
                   *advanced_to_timestamp, context);
 }
 
-absl::StatusOr<ResolvedPositionData> ResolveStepSubblock(
-    const ParameterData& subblock, bool is_polar) {
-  if (is_polar) {
-    const auto* polar_data = static_cast<const PolarPositionData*>(&subblock);
-    return ResolvedPolarPositions::Create(polar_data->first_position(),
-                                          polar_data->second_position());
+template <typename T>
+T ExtractEndValue(const AnimatedParameterData<T>& axis) {
+  return axis.animation_type() == kStep ? *axis.start_point_value()
+                                        : *axis.end_point_value();
+}
+
+PolarPosition ResolveInterLinearPolar(const PolarPosition& curr,
+                                      const PolarPosition& prev) {
+  return {
+      .azimuth = AnimatedParameterData<int16_t>::MakeLinear(
+          ExtractEndValue(prev.azimuth), *curr.azimuth.end_point_value()),
+      .elevation = AnimatedParameterData<int8_t>::MakeLinear(
+          ExtractEndValue(prev.elevation), *curr.elevation.end_point_value()),
+      .distance = AnimatedParameterData<uint8_t>::MakeLinear(
+          ExtractEndValue(prev.distance), *curr.distance.end_point_value()),
+  };
+}
+
+AnimatedParameterData<int16_t> ResolveCartesianAxis(
+    const AnimatedParameterData<int16_t>& curr,
+    const AnimatedParameterData<int16_t>& prev) {
+  const int16_t start = ExtractEndValue(prev);
+  if (curr.animation_type() == kInterLinear) {
+    return AnimatedParameterData<int16_t>::MakeLinear(start,
+                                                      *curr.end_point_value());
   }
-  const auto* cartesian_data =
-      static_cast<const CartesianPositionData*>(&subblock);
-  return ResolvedCartesianPositions::Create(cartesian_data->bit_depth(),
-                                            cartesian_data->first_position(),
-                                            cartesian_data->second_position());
+  // `CartesianPositionData` only permits `kStep`, `kInterLinear`, and
+  // `kInterBezier`, and `ResolveSubblock()` filters to inter types first.
+  return AnimatedParameterData<int16_t>::MakeBezier(
+      start, *curr.end_point_value(), *curr.control_point_value(),
+      *curr.control_point_relative_time());
+}
+
+CartesianPosition ResolveInterCartesian(const CartesianPosition& curr,
+                                        const CartesianPosition& prev) {
+  return {.x = ResolveCartesianAxis(curr.x, prev.x),
+          .y = ResolveCartesianAxis(curr.y, prev.y),
+          .z = ResolveCartesianAxis(curr.z, prev.z)};
+}
+
+absl::StatusOr<ResolvedPositionData> ResolveSubblock(
+    const ParameterData& subblock, const ResolvedPositionData& prev_position,
+    bool is_polar) {
+  if (is_polar) {
+    const auto* polar = static_cast<const PolarPositionData*>(&subblock);
+    if (polar->animation_type() == kInterLinear) {
+      // `default_position_` and `ValidateSubblocks()` guarantee matching
+      // coordinate type and `is_dual()` between `prev_position` and `polar`.
+      const auto& prev = std::get<ResolvedPolarPositions>(prev_position);
+      std::optional<PolarPosition> second_position;
+      if (polar->second_position().has_value()) {
+        second_position = ResolveInterLinearPolar(*polar->second_position(),
+                                                  *prev.second_position());
+      }
+      return ResolvedPolarPositions::Create(
+          ResolveInterLinearPolar(polar->first_position(),
+                                  prev.first_position()),
+          std::move(second_position));
+    }
+    return ResolvedPolarPositions::Create(polar->first_position(),
+                                          polar->second_position());
+  }
+  const auto* cart = static_cast<const CartesianPositionData*>(&subblock);
+  if (cart->animation_type() == kInterLinear ||
+      cart->animation_type() == kInterBezier) {
+    // `default_position_` and `ValidateSubblocks()` guarantee matching
+    // coordinate type and `is_dual()` between `prev_position` and `cart`.
+    const auto& prev = std::get<ResolvedCartesianPositions>(prev_position);
+    std::optional<CartesianPosition> second_position;
+    if (cart->second_position().has_value()) {
+      second_position = ResolveInterCartesian(*cart->second_position(),
+                                              *prev.second_position());
+    }
+    return ResolvedCartesianPositions::Create(
+        cart->bit_depth(),
+        ResolveInterCartesian(cart->first_position(), prev.first_position()),
+        std::move(second_position));
+  }
+  return ResolvedCartesianPositions::Create(
+      cart->bit_depth(), cart->first_position(), cart->second_position());
 }
 
 absl::Status AppendDefaultGapSegment(
@@ -325,8 +383,16 @@ absl::Status PositionStateTracker::AddBlock(
     return absl::ResourceExhaustedError("Queue capacity exceeded.");
   }
   ABSL_RETURN_IF_ERROR(ValidateSubblocks(obu, param_definition_type_));
-  // Subblocks are contiguous with positive durations, so `queue_.AddEntry()`
-  // on subblock 0 enforces monotonicity atomically before mutating `queue_`.
+  const std::optional<PositionEntry> latest_entry =
+      queue_.FindLatestEntryEndingAtOrBefore(block.start_timestamp);
+  ResolvedPositionData prev_position =
+      (latest_entry.has_value() &&
+       latest_entry->end_timestamp() == block.start_timestamp)
+          ? latest_entry->data()
+          : default_position_;
+  // Subblocks are contiguous with positive durations, and validated OBU +
+  // `prev_position` bounds guarantee `ResolveSubblock()` cannot fail mid-block,
+  // so `queue_.AddEntry()` on subblock 0 enforces monotonicity atomically.
   const bool is_polar = IsPolarType(param_definition_type_);
   InternalTimestamp cursor = block.start_timestamp;
   for (int i = 0; i < static_cast<int>(obu.subblocks_.size()); ++i) {
@@ -334,8 +400,10 @@ absl::Status PositionStateTracker::AddBlock(
                           obu.GetSubblockDuration(i));
     const InternalTimestamp subblock_end =
         cursor + static_cast<InternalTimestamp>(subblock_duration);
-    ABSL_ASSIGN_OR_RETURN(ResolvedPositionData resolved_data,
-                          ResolveStepSubblock(*obu.subblocks_[i], is_polar));
+    ABSL_ASSIGN_OR_RETURN(
+        ResolvedPositionData resolved_data,
+        ResolveSubblock(*obu.subblocks_[i], prev_position, is_polar));
+    prev_position = resolved_data;
     ABSL_ASSIGN_OR_RETURN(
         PositionEntry entry,
         PositionEntry::Create(cursor, subblock_end, std::move(resolved_data)));
