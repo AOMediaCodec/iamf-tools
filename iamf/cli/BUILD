@@ -55,6 +55,21 @@ cc_library(
 )
 
 cc_library(
+    name = "animated_parameters_manager",
+    hdrs = ["animated_parameters_manager.h"],
+    deps = [
+        ":mix_gain_state_tracker",
+        ":parameter_block_with_data",
+        ":position_state_tracker",
+        "//iamf/obu:types",
+        "//iamf/obu/param_definitions:param_definition_variant",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "audio_element_with_data",
     hdrs = ["audio_element_with_data.h"],
     deps = [
