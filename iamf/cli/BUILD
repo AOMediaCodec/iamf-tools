@@ -855,15 +855,27 @@ cc_library(
 
 cc_library(
     name = "position_state_tracker",
+    srcs = ["position_state_tracker.cc"],
     hdrs = ["position_state_tracker.h"],
     deps = [
         ":parameter_block_queue",
         ":parameter_block_with_data",
         ":resolved_position_data",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:cartesian_position_data",
+        "//iamf/obu:polar_position_data",
         "//iamf/obu:rendering_config",
         "//iamf/obu:types",
+        "//iamf/obu/param_definitions:cart16_param_definition",
+        "//iamf/obu/param_definitions:cart8_param_definition",
+        "//iamf/obu/param_definitions:dual_cart16_param_definition",
+        "//iamf/obu/param_definitions:dual_cart8_param_definition",
+        "//iamf/obu/param_definitions:dual_polar_param_definition",
         "//iamf/obu/param_definitions:param_definition_base",
+        "//iamf/obu/param_definitions:polar_param_definition",
+        "@abseil-cpp//absl/functional:overload",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
     ],
 )

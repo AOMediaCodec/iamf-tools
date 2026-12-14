@@ -811,6 +811,30 @@ cc_test(
 )
 
 cc_test(
+    name = "position_state_tracker_test",
+    size = "small",
+    srcs = ["position_state_tracker_test.cc"],
+    deps = [
+        "//iamf/cli:parameter_block_with_data",
+        "//iamf/cli:position_state_tracker",
+        "//iamf/cli:resolved_position_data",
+        "//iamf/obu:polar_position_data",
+        "//iamf/obu:types",
+        "//iamf/obu/param_definitions:cart16_param_definition",
+        "//iamf/obu/param_definitions:cart8_param_definition",
+        "//iamf/obu/param_definitions:dual_cart16_param_definition",
+        "//iamf/obu/param_definitions:dual_cart8_param_definition",
+        "//iamf/obu/param_definitions:dual_polar_param_definition",
+        "//iamf/obu/param_definitions:param_definition_base",
+        "//iamf/obu/param_definitions:polar_param_definition",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "probe_json_test",
     srcs = ["probe_json_test.cc"],
     deps = [
