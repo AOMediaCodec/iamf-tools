@@ -11,7 +11,9 @@
  */
 #include "iamf/cli/position_state_tracker.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -20,8 +22,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "iamf/cli/parameter_block_queue.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/cli/resolved_position_data.h"
+#include "iamf/common/utils/validation_utils.h"
 #include "iamf/obu/animated_parameter_data.h"
 #include "iamf/obu/cartesian_position_data.h"
 #include "iamf/obu/param_definitions/cart16_param_definition.h"
@@ -31,12 +35,33 @@
 #include "iamf/obu/param_definitions/dual_polar_param_definition.h"
 #include "iamf/obu/param_definitions/param_definition_base.h"
 #include "iamf/obu/param_definitions/polar_param_definition.h"
+#include "iamf/obu/parameter_block.h"
+#include "iamf/obu/parameter_data.h"
 #include "iamf/obu/polar_position_data.h"
 #include "iamf/obu/rendering_config.h"
 #include "iamf/obu/types.h"
 
 namespace iamf_tools {
 namespace {
+
+using ParamDefType = ParamDefinition::ParameterDefinitionType;
+using PositionEntry = ParameterBlockQueue<ResolvedPositionData>::Entry;
+using enum AnimationType;
+using enum CartesianBitDepth;
+using enum ParamDefinition::ParameterDefinitionType;
+constexpr InternalTimestamp kMaxTimestamp =
+    std::numeric_limits<InternalTimestamp>::max();
+
+bool IsPolarType(ParamDefType param_type) {
+  return param_type == kParameterDefinitionPolar ||
+         param_type == kParameterDefinitionDualPolar;
+}
+
+bool IsDualType(ParamDefType param_type) {
+  return param_type == kParameterDefinitionDualPolar ||
+         param_type == kParameterDefinitionDualCart8 ||
+         param_type == kParameterDefinitionDualCart16;
+}
 
 PolarPosition MakeStepPolar(int16_t azimuth, int8_t elevation,
                             uint8_t distance) {
@@ -106,6 +131,85 @@ absl::StatusOr<ResolvedPositionData> CreateDefaultPosition(
       param_definition);
 }
 
+absl::Status ValidateBlockHeader(const ParameterBlockWithData& block,
+                                 DecodedUleb128 expected_parameter_id,
+                                 ParamDefType expected_type) {
+  ABSL_RETURN_IF_ERROR(
+      ValidateNotNull(block.obu, "ParameterBlockWithData.obu"));
+  const ParameterBlockObu& obu = *block.obu;
+  ABSL_RETURN_IF_ERROR(
+      ValidateEqual(obu.parameter_id_, expected_parameter_id, "parameter_id"));
+  ABSL_RETURN_IF_ERROR(ValidateEqual(obu.GetParamDefinitionType(),
+                                     expected_type, "param_definition_type"));
+  const auto block_duration = static_cast<InternalTimestamp>(obu.GetDuration());
+  if (block.start_timestamp > kMaxTimestamp - block_duration) {
+    return absl::InvalidArgumentError("Block end timestamp overflows.");
+  }
+  ABSL_RETURN_IF_ERROR(ValidateEqual(block.start_timestamp + block_duration,
+                                     block.end_timestamp,
+                                     "block end_timestamp"));
+  // TODO(b/596073915): Remove once `ParameterBlockObu` aligns `subblocks_` size
+  // with `GetNumSubblocks()` at construction.
+  return ValidateContainerSizeEqual("subblocks_", obu.subblocks_,
+                                    static_cast<size_t>(obu.GetNumSubblocks()));
+}
+
+// TODO(b/596073915): Remove null and `param_definition_` compatibility checks
+// once `ParameterBlockObu` is valid by construction.
+absl::Status ValidateSubblocks(const ParameterBlockObu& obu,
+                               ParamDefType expected_type) {
+  const bool is_polar = IsPolarType(expected_type);
+  const bool expected_is_dual = IsDualType(expected_type);
+  const int expected_depth =
+      static_cast<int>((expected_type == kParameterDefinitionCart8 ||
+                        expected_type == kParameterDefinitionDualCart8)
+                           ? k8Bit
+                           : k16Bit);
+  for (const auto& subblock : obu.subblocks_) {
+    ABSL_RETURN_IF_ERROR(ValidateNotNull(subblock, "subblock parameter data"));
+    AnimationType animation_type;
+    if (is_polar) {
+      // `GetParamDefinitionType()` verified polar subblocks without RTTI.
+      const auto* polar_data =
+          static_cast<const PolarPositionData*>(subblock.get());
+      ABSL_RETURN_IF_ERROR(
+          ValidateEqual(polar_data->is_dual(), expected_is_dual, "is_dual"));
+      animation_type = polar_data->animation_type();
+    } else {
+      const auto* cartesian_data =
+          static_cast<const CartesianPositionData*>(subblock.get());
+      ABSL_RETURN_IF_ERROR(
+          ValidateEqual(static_cast<int>(cartesian_data->bit_depth()),
+                        expected_depth, "bit_depth"));
+      ABSL_RETURN_IF_ERROR(ValidateEqual(cartesian_data->is_dual(),
+                                         expected_is_dual, "is_dual"));
+      animation_type = cartesian_data->animation_type();
+    }
+    if (animation_type != kStep) {
+      // Only `kStep` is supported at this stage; linear and bezier curves will
+      // be supported once `kInterLinear` and `kInterBezier` resolution is
+      // implemented.
+      return absl::UnimplementedError(
+          "Inter-block animation is not yet implemented.");
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<ResolvedPositionData> ResolveStepSubblock(
+    const ParameterData& subblock, bool is_polar) {
+  if (is_polar) {
+    const auto* polar_data = static_cast<const PolarPositionData*>(&subblock);
+    return ResolvedPolarPositions::Create(polar_data->first_position(),
+                                          polar_data->second_position());
+  }
+  const auto* cartesian_data =
+      static_cast<const CartesianPositionData*>(&subblock);
+  return ResolvedCartesianPositions::Create(cartesian_data->bit_depth(),
+                                            cartesian_data->first_position(),
+                                            cartesian_data->second_position());
+}
+
 }  // namespace
 
 PositionStateTracker::PositionStateTracker(
@@ -127,12 +231,32 @@ absl::StatusOr<PositionStateTracker> PositionStateTracker::Create(
 }
 
 absl::Status PositionStateTracker::AddBlock(
-    const ParameterBlockWithData& /*block*/) {
-  // Implemented in a follow-up CL.
-  static_cast<void>(parameter_id_);
-  static_cast<void>(param_definition_type_);
-  static_cast<void>(queue_);
-  return absl::UnimplementedError("AddBlock is not yet implemented.");
+    const ParameterBlockWithData& block) {
+  ABSL_RETURN_IF_ERROR(
+      ValidateBlockHeader(block, parameter_id_, param_definition_type_));
+  const ParameterBlockObu& obu = *block.obu;
+  ABSL_RETURN_IF_ERROR(ValidateSubblocks(obu, param_definition_type_));
+  if (obu.subblocks_.size() > kMaxParameterBlockQueueEntries - queue_.Size()) {
+    return absl::ResourceExhaustedError("Queue capacity exceeded.");
+  }
+  // Subblocks are contiguous with positive durations, so `queue_.AddEntry()`
+  // on subblock 0 enforces monotonicity atomically before mutating `queue_`.
+  const bool is_polar = IsPolarType(param_definition_type_);
+  InternalTimestamp cursor = block.start_timestamp;
+  for (int i = 0; i < static_cast<int>(obu.subblocks_.size()); ++i) {
+    ABSL_ASSIGN_OR_RETURN(const DecodedUleb128 subblock_duration,
+                          obu.GetSubblockDuration(i));
+    const InternalTimestamp subblock_end =
+        cursor + static_cast<InternalTimestamp>(subblock_duration);
+    ABSL_ASSIGN_OR_RETURN(ResolvedPositionData resolved_data,
+                          ResolveStepSubblock(*obu.subblocks_[i], is_polar));
+    ABSL_ASSIGN_OR_RETURN(
+        PositionEntry entry,
+        PositionEntry::Create(cursor, subblock_end, std::move(resolved_data)));
+    ABSL_RETURN_IF_ERROR(queue_.AddEntry(std::move(entry)));
+    cursor = subblock_end;
+  }
+  return absl::OkStatus();
 }
 
 absl::Status PositionStateTracker::FindSegmentsStartingIn(
