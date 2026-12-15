@@ -10,7 +10,6 @@ cc_library(
     hdrs = ["macros.h"],
     # When all files in a package are migrated to ABSL_RETURN_IF_ERROR, remove its entry.
     visibility = [
-        "//iamf/api:__subpackages__",
         "//iamf/cli:__subpackages__",
         "//iamf/obu:__subpackages__",
     ],

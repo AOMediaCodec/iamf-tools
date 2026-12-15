@@ -26,6 +26,7 @@
 #include "absl/log/absl_check.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
 #include "iamf/api/conversion/channel_reorderer.h"
@@ -34,7 +35,6 @@
 #include "iamf/cli/obu_processor.h"
 #include "iamf/cli/sample_processing_utils.h"
 #include "iamf/common/read_bit_buffer.h"
-#include "iamf/common/utils/macros.h"
 #include "iamf/common/utils/numeric_utils.h"
 #include "iamf/include/iamf_tools/iamf_tools_api_types.h"
 #include "iamf/obu/ia_sequence_header.h"
@@ -169,9 +169,9 @@ absl::Status IamfDecoder::DecoderState::CreateObuProcessor() {
 
   // Seek back to the beginning of the data that was processed so that we can
   // read and store the binary IAMF descriptor OBUs.
-  RETURN_IF_NOT_OK(read_bit_buffer->Seek(start_position));
+  ABSL_RETURN_IF_ERROR(read_bit_buffer->Seek(start_position));
   descriptor_obus.resize(num_bytes_read);
-  RETURN_IF_NOT_OK(
+  ABSL_RETURN_IF_ERROR(
       read_bit_buffer->ReadUint8Span(absl::MakeSpan(descriptor_obus)));
   read_bit_buffer->Flush();
 
