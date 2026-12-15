@@ -919,6 +919,34 @@ cc_library(
 )
 
 cc_library(
+    name = "probe_verify",
+    srcs = ["probe_verify.cc"],
+    hdrs = ["probe_verify.h"],
+    deps = [
+        ":descriptor_obus",
+        ":probe",
+        "//iamf/cli/proto:parameter_block_cc_proto",
+        "//iamf/cli/proto:parameter_data_cc_proto",
+        "//iamf/cli/proto:user_metadata_cc_proto",
+        "//iamf/cli/proto_conversion:proto_utils",
+        "//iamf/cli/proto_conversion/proto_to_obu:audio_element_generator",
+        "//iamf/cli/proto_conversion/proto_to_obu:codec_config_generator",
+        "//iamf/cli/proto_conversion/proto_to_obu:ia_sequence_header_generator",
+        "//iamf/cli/proto_conversion/proto_to_obu:mix_presentation_generator",
+        "//iamf/common:write_bit_buffer",
+        "//iamf/common/utils:macros",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:ia_sequence_header",
+        "//iamf/obu:obu_header",
+        "//iamf/obu:parameter_data",
+        "//iamf/obu:temporal_delimiter",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+    ],
+)
+
+cc_library(
     name = "profile_filter",
     srcs = ["profile_filter.cc"],
     hdrs = ["profile_filter.h"],
@@ -1242,6 +1270,8 @@ cc_binary(
     deps = [
         ":probe",
         ":probe_json",
+        ":probe_verify",
+        "//iamf/cli/proto:user_metadata_cc_proto",
         "@abseil-cpp//absl/base:log_severity",
         "@abseil-cpp//absl/flags:flag",
         "@abseil-cpp//absl/flags:parse",
@@ -1249,10 +1279,12 @@ cc_binary(
         "@abseil-cpp//absl/log:flags",
         "@abseil-cpp//absl/log:globals",
         "@abseil-cpp//absl/log:initialize",
+        "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:str_format",
         "@abseil-cpp//absl/types:span",
+        "@protobuf",
     ],
 )
 
