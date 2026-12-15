@@ -27,6 +27,7 @@
 #include "iamf/cli/channel_label.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/labeled_frame.h"
+#include "iamf/cli/mix_gain_state_tracker.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/cli/renderer/layout_renderer_base.h"
 #include "iamf/cli/renderer/oar_wrapper.h"
@@ -192,6 +193,26 @@ class OarLayoutRenderer : public LayoutRendererBase {
       std::vector<OarWrapper::OarSampleType>& oar_input_buffer,
       uint32_t& num_input_channels_to_oar);
 
+  // Validates parameter rate and populates `mix_gain_segments_` for the
+  // temporal unit `[start_timestamp, end_timestamp)`.
+  absl::Status FindMixGainSegments(
+      const AnimatedParametersManager& animated_parameters_manager,
+      const MixGainParamDefinition& mix_gain_param_definition,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp);
+
+  // Updates element mix gain in OAR for temporal unit.
+  absl::Status UpdateElementMixGainForOar(
+      uint32_t audio_element_id,
+      const AnimatedParametersManager& animated_parameters_manager,
+      const MixGainParamDefinition& mix_gain_param_definition,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp);
+
+  // Updates output mix gain in OAR for temporal unit.
+  absl::Status UpdateOutputMixGainForOar(
+      const AnimatedParametersManager& animated_parameters_manager,
+      const MixGainParamDefinition& mix_gain_param_definition,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp);
+
   // Mapping from Audio Element ID to ordered channel labels.
   const absl::flat_hash_map<DecodedUleb128, std::vector<ChannelLabel::Label>>
       audio_element_id_to_ordered_labels_;
@@ -234,6 +255,7 @@ class OarLayoutRenderer : public LayoutRendererBase {
   std::vector<std::vector<InternalSampleType>> projected_samples_;
   std::vector<absl::Span<InternalSampleType>> projected_samples_spans_;
   std::vector<absl::Span<const InternalSampleType>> input_spans_;
+  std::vector<MixGainStateTracker::MixGainSegment> mix_gain_segments_;
 };
 
 }  // namespace iamf_tools

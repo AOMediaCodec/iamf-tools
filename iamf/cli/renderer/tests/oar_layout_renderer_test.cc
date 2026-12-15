@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
@@ -52,6 +53,7 @@
 #include "iamf/obu/param_definitions/dual_polar_param_definition.h"
 #include "iamf/obu/param_definitions/mix_gain_param_definition.h"
 #include "iamf/obu/param_definitions/polar_param_definition.h"
+#include "iamf/obu/param_definitions/subblock_schedule.h"
 #include "iamf/obu/parameter_block.h"
 #include "iamf/obu/polar_position_data.h"
 #include "iamf/obu/rendering_config.h"
@@ -62,6 +64,7 @@ namespace iamf_tools {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::DoubleNear;
 using ::testing::Each;
@@ -92,9 +95,42 @@ constexpr double kLinearMinus12Db = 0.251189;
 constexpr double kGainTolerance = 1e-4;
 
 MixGainParamDefinition CreateMixGainParamDefinition(
-    DecodedUleb128 parameter_id) {
+    DecodedUleb128 parameter_id, uint32_t parameter_rate = kCommonSampleRate) {
   return MixGainParamDefinition(MakeOneSubblockParamDefinitionBaseArgs(
-      parameter_id, kCommonSampleRate, kCommonNumSamplesPerFrame));
+      parameter_id, parameter_rate, kCommonNumSamplesPerFrame));
+}
+
+absl::Status AddMixGainBlock(AnimatedParametersManager& manager,
+                             DecodedUleb128 parameter_id,
+                             InternalTimestamp start_timestamp,
+                             uint32_t duration,
+                             AnimatedParameterData<int16_t> gain_data) {
+  const MixGainParamDefinition param_definition(
+      MakeScheduleInParameterBlockBaseArgs(parameter_id, kCommonSampleRate));
+  const absl::StatusOr<SubblockSchedule> schedule =
+      SubblockSchedule::CreateWithConstantSubblockDuration(duration, duration);
+  if (!schedule.ok()) {
+    return schedule.status();
+  }
+  std::unique_ptr<ParameterBlockObu> obu =
+      ParameterBlockObu::CreateMode1(ObuHeader{}, param_definition, *schedule);
+  if (obu == nullptr) {
+    return absl::InternalError("ParameterBlockObu::CreateMode1 failed.");
+  }
+  obu->subblocks_[0] = std::make_unique<MixGainParameterData>(
+      MixGainParameterData::Make(gain_data));
+  return manager.AddParameterBlock(ParameterBlockWithData{
+      .obu = std::move(obu),
+      .start_timestamp = start_timestamp,
+      .end_timestamp =
+          start_timestamp + static_cast<InternalTimestamp>(duration),
+  });
+}
+
+auto AllStereoSamplesNear(double expected) {
+  return AllOf(SizeIs(kTwoChannelsForStereo),
+               Each(AllOf(SizeIs(kCommonNumSamplesPerFrame),
+                          Each(DoubleNear(expected, kGainTolerance)))));
 }
 
 Layout CreateStereoLayout() {
@@ -385,7 +421,12 @@ class OarLayoutRendererTest : public ::testing::Test {
 
   IdLabeledFrameMap id_to_labeled_frame_;
   absl::StatusOr<AnimatedParametersManager> animated_parameters_manager_ =
-      AnimatedParametersManager::Create({});
+      AnimatedParametersManager::Create({
+          {kElementMixGainParameterId,
+           CreateMixGainParamDefinition(kElementMixGainParameterId)},
+          {kOutputMixGainParameterId,
+           CreateMixGainParamDefinition(kOutputMixGainParameterId)},
+      });
   std::vector<ParameterBlockWithData> parameter_blocks_;
   std::vector<std::vector<InternalSampleType>> rendered_samples_;
   std::vector<absl::Span<const InternalSampleType>> valid_rendered_samples_;
@@ -1253,34 +1294,166 @@ TEST_F(OarLayoutRendererTest,
           QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8));
   auto renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(renderer, nullptr);
-  const MixGainParamDefinition element_mix_gain =
-      CreateMixGainParamDefinition(kElementMixGainParameterId);
-  auto parameter_block =
-      ParameterBlockObu::CreateMode0(ObuHeader(), element_mix_gain);
-  ASSERT_NE(parameter_block, nullptr);
-  parameter_block->subblocks_.clear();
-  parameter_block->subblocks_.push_back(
-      std::make_unique<MixGainParameterData>(MixGainParameterData::Make(
-          AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8))));
-  const ParameterBlockWithData parameter_block_with_data = {
-      .obu = std::move(parameter_block),
-      .start_timestamp = 0,
-      .end_timestamp = kCommonNumSamplesPerFrame,
-  };
-  const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>
-      id_to_parameter_block = {
-          {kElementMixGainParameterId, &parameter_block_with_data}};
+  ASSERT_THAT(
+      AddMixGainBlock(*animated_parameters_manager_, kElementMixGainParameterId,
+                      /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
+                      AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8)),
+      IsOk());
 
-  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block,
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                *animated_parameters_manager_,
                                /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
+  EXPECT_THAT(valid_rendered_samples_, AllStereoSamplesNear(kLinearMinus12Db));
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderAppliesMultiFrameElementAndOutputMixGainAcrossFrames) {
+  SetupStereoElementWithUnityInput();
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  constexpr uint32_t kTwoFrameDuration = 2 * kCommonNumSamplesPerFrame;
+  const auto minus_6_db_step =
+      AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8);
+  ASSERT_THAT(AddMixGainBlock(*animated_parameters_manager_,
+                              kElementMixGainParameterId, /*start_timestamp=*/0,
+                              kTwoFrameDuration, minus_6_db_step),
+              IsOk());
+  ASSERT_THAT(AddMixGainBlock(*animated_parameters_manager_,
+                              kOutputMixGainParameterId, /*start_timestamp=*/0,
+                              kTwoFrameDuration, minus_6_db_step),
+              IsOk());
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+  EXPECT_THAT(valid_rendered_samples_, AllStereoSamplesNear(kLinearMinus12Db));
+  animated_parameters_manager_->AdvanceTo(kCommonNumSamplesPerFrame);
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               kCommonNumSamplesPerFrame, kTwoFrameDuration,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+  EXPECT_THAT(valid_rendered_samples_, AllStereoSamplesNear(kLinearMinus12Db));
+  animated_parameters_manager_->AdvanceTo(kTwoFrameDuration);
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_, kTwoFrameDuration,
+                               3 * kCommonNumSamplesPerFrame, rendered_samples_,
+                               valid_rendered_samples_),
+              IsOk());
+  EXPECT_THAT(valid_rendered_samples_, AllStereoSamplesNear(1.0));
+}
+
+TEST_F(OarLayoutRendererTest, RenderAppliesInterLinearMixGainAcrossFrames) {
+  SetupStereoElementWithUnityInput();
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_THAT(
+      AddMixGainBlock(*animated_parameters_manager_, kElementMixGainParameterId,
+                      /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
+                      AnimatedParameterData<int16_t>::MakeStep(kMinus12DbQ7_8)),
+      IsOk());
+
+  ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
+                               rendered_samples_, valid_rendered_samples_),
+              IsOk());
+  EXPECT_THAT(valid_rendered_samples_, AllStereoSamplesNear(kLinearMinus12Db));
+  animated_parameters_manager_->AdvanceTo(kCommonNumSamplesPerFrame);
+  ASSERT_THAT(
+      AddMixGainBlock(*animated_parameters_manager_, kElementMixGainParameterId,
+                      kCommonNumSamplesPerFrame, kCommonNumSamplesPerFrame,
+                      AnimatedParameterData<int16_t>::MakeInterLinear(0)),
+      IsOk());
+
+  ASSERT_THAT(
+      renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                       *animated_parameters_manager_, kCommonNumSamplesPerFrame,
+                       2 * kCommonNumSamplesPerFrame, rendered_samples_,
+                       valid_rendered_samples_),
+      IsOk());
+
   ASSERT_EQ(valid_rendered_samples_.size(), kTwoChannelsForStereo);
-  EXPECT_THAT(valid_rendered_samples_,
-              Each(AllOf(SizeIs(kCommonNumSamplesPerFrame),
-                         Each(DoubleNear(kLinearMinus12Db, kGainTolerance)))));
+  ASSERT_EQ(valid_rendered_samples_[0].size(), kCommonNumSamplesPerFrame);
+  EXPECT_THAT(valid_rendered_samples_[0][0],
+              DoubleNear(kLinearMinus12Db, kGainTolerance));
+  // Linear ramp in dB from -12 dB to 0 dB over 64 samples: sample 63 is at
+  // -12 * (1 - 63/64) dB ~= 0.978644.
+  EXPECT_THAT(valid_rendered_samples_[0][kCommonNumSamplesPerFrame - 1],
+              DoubleNear(0.978644, kGainTolerance));
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderReturnsUnimplementedWhenMixGainParameterRateMismatchesSampleRate) {
+  SetupStereoElementWithUnityInput();
+  constexpr uint32_t kMismatchedRate = kCommonSampleRate / 2;
+  const auto render_with_rates = [&](uint32_t element_rate,
+                                     uint32_t output_rate) -> absl::Status {
+    const MixGainParamDefinition element_mix_gain =
+        CreateMixGainParamDefinition(kElementMixGainParameterId, element_rate);
+    const MixGainParamDefinition output_mix_gain =
+        CreateMixGainParamDefinition(kOutputMixGainParameterId, output_rate);
+    auto manager = AnimatedParametersManager::Create({
+        {kElementMixGainParameterId, element_mix_gain},
+        {kOutputMixGainParameterId, output_mix_gain},
+    });
+    if (!manager.ok()) {
+      return manager.status();
+    }
+    auto renderer = OarLayoutRenderer::Create(
+        {&audio_elements_.at(kAudioElementId)},
+        {SubMixAudioElement{.audio_element_id = kAudioElementId,
+                            .element_mix_gain = element_mix_gain}},
+        output_mix_gain, CreateStereoLayout(), /*num_channels=*/2,
+        kCommonSampleRate, kCommonNumSamplesPerFrame,
+        {.trim_beginning = true, .trim_end = true});
+    if (renderer == nullptr) {
+      return absl::InternalError("OarLayoutRenderer::Create returned null.");
+    }
+    return renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                            *manager, /*start_timestamp=*/0,
+                            kCommonNumSamplesPerFrame, rendered_samples_,
+                            valid_rendered_samples_);
+  };
+
+  EXPECT_THAT(render_with_rates(kMismatchedRate, kCommonSampleRate),
+              StatusIs(absl::StatusCode::kUnimplemented));
+  EXPECT_THAT(render_with_rates(kCommonSampleRate, kMismatchedRate),
+              StatusIs(absl::StatusCode::kUnimplemented));
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderReturnsNotFoundWhenMixGainParameterIdIsUnregistered) {
+  SetupStereoElementWithUnityInput();
+  auto element_missing_renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(element_missing_renderer, nullptr);
+  auto output_missing_renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(output_missing_renderer, nullptr);
+  auto empty_manager = AnimatedParametersManager::Create({});
+  ASSERT_THAT(empty_manager, IsOk());
+  auto element_only_manager = AnimatedParametersManager::Create(
+      {{kElementMixGainParameterId,
+        CreateMixGainParamDefinition(kElementMixGainParameterId)}});
+  ASSERT_THAT(element_only_manager, IsOk());
+
+  EXPECT_THAT(element_missing_renderer->Render(
+                  id_to_labeled_frame_, id_to_parameter_block_, *empty_manager,
+                  /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
+                  rendered_samples_, valid_rendered_samples_),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(
+      output_missing_renderer->Render(
+          id_to_labeled_frame_, id_to_parameter_block_, *element_only_manager,
+          /*start_timestamp=*/0, kCommonNumSamplesPerFrame, rendered_samples_,
+          valid_rendered_samples_),
+      StatusIs(absl::StatusCode::kNotFound));
 }
 
 }  // namespace

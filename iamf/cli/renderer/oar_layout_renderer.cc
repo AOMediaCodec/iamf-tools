@@ -24,7 +24,6 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
-#include "absl/functional/any_invocable.h"
 #include "absl/log/absl_log.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
@@ -37,6 +36,7 @@
 #include "iamf/cli/channel_label.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/labeled_frame.h"
+#include "iamf/cli/mix_gain_state_tracker.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/cli/renderer/layout_renderer_base.h"
 #include "iamf/cli/renderer/oar_wrapper.h"
@@ -357,74 +357,15 @@ absl::Status UpdateAndValidateTrimming(
   return absl::OkStatus();
 }
 
-absl::Status UpdateMixGains(
-    const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-        id_to_parameter_block,
-    const MixGainParamDefinition& mix_gain_param_definition,
-    const int num_samples_per_frame,
-    absl::AnyInvocable<absl::Status(uint32_t, float,
-                                    const std::optional<MixGainParameterData>&)>
-        mix_gain_updater) {
-  const float default_gain_value =
-      mix_gain_param_definition.default_mix_gain_.GetFloatingPoint();
-  const auto parameter_id = mix_gain_param_definition.GetParameterId();
-  auto parameter_block_iter = id_to_parameter_block.find(parameter_id);
-  if (parameter_block_iter == id_to_parameter_block.end()) {
-    // Default mix gain will be used for this frame.
-    return mix_gain_updater(static_cast<uint32_t>(num_samples_per_frame),
-                            default_gain_value, std::nullopt);
+absl::Status ValidateParameterRateMatchesSampleRate(
+    DecodedUleb128 parameter_rate, uint32_t common_sample_rate) {
+  if (parameter_rate != common_sample_rate) {
+    // TODO(b/283281856): Support resampling parameter blocks.
+    return absl::UnimplementedError(absl::StrCat(
+        "Parameter blocks that require resampling are not supported yet: (",
+        parameter_rate, " != ", common_sample_rate, ")"));
   }
-
-  // Now we have animated values; iterate through all subblocks.
-  const auto& parameter_block_obu = *parameter_block_iter->second->obu;
-  const auto num_subblocks = parameter_block_obu.GetNumSubblocks();
-  for (int i = 0; i < num_subblocks; i++) {
-    const auto subblock_duration = parameter_block_obu.GetSubblockDuration(i);
-    if (!subblock_duration.ok()) {
-      return subblock_duration.status();
-    }
-    const auto& mix_gain_parameter_data =
-        *static_cast<const MixGainParameterData*>(
-            parameter_block_obu.subblocks_[i].get());
-    RETURN_IF_NOT_OK(mix_gain_updater(static_cast<uint32_t>(*subblock_duration),
-                                      default_gain_value,
-                                      mix_gain_parameter_data));
-  }
-
   return absl::OkStatus();
-}
-
-absl::Status UpdateElementMixGainForOar(
-    const uint32_t audio_element_id,
-    const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-        id_to_parameter_block,
-    const MixGainParamDefinition& mix_gain_param_definition,
-    const int num_samples_per_frame, OarWrapper& oar) {
-  return UpdateMixGains(
-      id_to_parameter_block, mix_gain_param_definition, num_samples_per_frame,
-      [&oar, audio_element_id](
-          uint32_t duration, float default_gain_value,
-          const std::optional<MixGainParameterData>& mix_gain_parameter_data)
-          -> absl::Status {
-        return oar.UpdateElementMixGain(audio_element_id, duration,
-                                        default_gain_value,
-                                        mix_gain_parameter_data);
-      });
-}
-
-absl::Status UpdateOutputMixGainForOar(
-    const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-        id_to_parameter_block,
-    const MixGainParamDefinition& mix_gain_param_definition,
-    const int num_samples_per_frame, OarWrapper& oar) {
-  return UpdateMixGains(
-      id_to_parameter_block, mix_gain_param_definition, num_samples_per_frame,
-      [&oar](uint32_t duration, float default_gain_value,
-             const std::optional<MixGainParameterData>& mix_gain_parameter_data)
-          -> absl::Status {
-        return oar.UpdateOutputMixGain(duration, default_gain_value,
-                                       mix_gain_parameter_data);
-      });
 }
 
 absl::Status MaybeUpdateDownMixModeForOar(
@@ -709,9 +650,8 @@ absl::Status OarLayoutRenderer::PerElementOperation(
     const MixGainParamDefinition& element_mix_gain,
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
         id_to_parameter_block,
-    const AnimatedParametersManager& /*animated_parameters_manager*/,
-    InternalTimestamp /*start_timestamp*/,
-    InternalTimestamp /*end_timestamp*/) {
+    const AnimatedParametersManager& animated_parameters_manager,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) {
   const auto& ordered_labels =
       LookupInMap(audio_element_id_to_ordered_labels_, audio_element_id,
                   "Ordered labels for audio element ID");
@@ -749,9 +689,9 @@ absl::Status OarLayoutRenderer::PerElementOperation(
                                   num_input_channels_to_oar));
 
   // Update element mix gain.
-  RETURN_IF_NOT_OK(UpdateElementMixGainForOar(
-      audio_element_id_uint32, id_to_parameter_block, element_mix_gain,
-      common_num_samples_per_frame_, *oar_));
+  ABSL_RETURN_IF_ERROR(UpdateElementMixGainForOar(
+      audio_element_id_uint32, animated_parameters_manager, element_mix_gain,
+      start_timestamp, end_timestamp));
 
   // Update the down-mix mode if necessary.
   RETURN_IF_NOT_OK(MaybeUpdateDownMixModeForOar(
@@ -768,17 +708,19 @@ absl::Status OarLayoutRenderer::PerElementOperation(
   return absl::OkStatus();
 }
 
+// `id_to_parameter_block` is unused here; kept in the base signature until
+// `DefaultLayoutRenderer` no longer uses it.
 absl::Status OarLayoutRenderer::FinalizeOperation(
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-        id_to_parameter_block,
-    const AnimatedParametersManager& /*animated_parameters_manager*/,
-    InternalTimestamp /*start_timestamp*/, InternalTimestamp /*end_timestamp*/,
+    /*id_to_parameter_block*/,
+    const AnimatedParametersManager& animated_parameters_manager,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
     std::vector<std::vector<InternalSampleType>>& rendered_samples,
     std::vector<absl::Span<const InternalSampleType>>& valid_rendered_samples) {
   // Update output mix gain.
-  RETURN_IF_NOT_OK(
-      UpdateOutputMixGainForOar(id_to_parameter_block, output_mix_gain_,
-                                common_num_samples_per_frame_, *oar_));
+  ABSL_RETURN_IF_ERROR(
+      UpdateOutputMixGainForOar(animated_parameters_manager, output_mix_gain_,
+                                start_timestamp, end_timestamp));
 
   // Render.
   std::fill(oar_output_buffer_.begin(), oar_output_buffer_.end(), 0.0);
@@ -877,6 +819,51 @@ absl::Status OarLayoutRenderer::PrepareOarInputBuffer(
     RETURN_IF_NOT_OK(StaticCastSpanIfInRange(
         "input_spans", input_spans_[c],
         oar_input_buffer_span.subspan(vector_index, num_valid_samples)));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status OarLayoutRenderer::FindMixGainSegments(
+    const AnimatedParametersManager& animated_parameters_manager,
+    const MixGainParamDefinition& mix_gain_param_definition,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) {
+  ABSL_RETURN_IF_ERROR(ValidateParameterRateMatchesSampleRate(
+      mix_gain_param_definition.GetParameterRate(), common_sample_rate_));
+  return animated_parameters_manager.FindMixGainSegmentsStartingIn(
+      mix_gain_param_definition.GetParameterId(), start_timestamp,
+      end_timestamp, mix_gain_segments_);
+}
+
+absl::Status OarLayoutRenderer::UpdateElementMixGainForOar(
+    uint32_t audio_element_id,
+    const AnimatedParametersManager& animated_parameters_manager,
+    const MixGainParamDefinition& mix_gain_param_definition,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) {
+  ABSL_RETURN_IF_ERROR(FindMixGainSegments(animated_parameters_manager,
+                                           mix_gain_param_definition,
+                                           start_timestamp, end_timestamp));
+  const float default_gain_value =
+      mix_gain_param_definition.default_mix_gain_.GetFloatingPoint();
+  for (const auto& segment : mix_gain_segments_) {
+    ABSL_RETURN_IF_ERROR(oar_->UpdateElementMixGain(
+        audio_element_id, segment.duration, default_gain_value,
+        segment.mix_gain_parameter_data));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status OarLayoutRenderer::UpdateOutputMixGainForOar(
+    const AnimatedParametersManager& animated_parameters_manager,
+    const MixGainParamDefinition& mix_gain_param_definition,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) {
+  ABSL_RETURN_IF_ERROR(FindMixGainSegments(animated_parameters_manager,
+                                           mix_gain_param_definition,
+                                           start_timestamp, end_timestamp));
+  const float default_gain_value =
+      mix_gain_param_definition.default_mix_gain_.GetFloatingPoint();
+  for (const auto& segment : mix_gain_segments_) {
+    ABSL_RETURN_IF_ERROR(oar_->UpdateOutputMixGain(
+        segment.duration, default_gain_value, segment.mix_gain_parameter_data));
   }
   return absl::OkStatus();
 }
