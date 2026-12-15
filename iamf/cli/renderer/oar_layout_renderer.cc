@@ -32,6 +32,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/channel_label.h"
 #include "iamf/cli/demixing_manager.h"
@@ -707,7 +708,10 @@ absl::Status OarLayoutRenderer::PerElementOperation(
     const LabeledFrame& labeled_frame,
     const MixGainParamDefinition& element_mix_gain,
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-        id_to_parameter_block) {
+        id_to_parameter_block,
+    const AnimatedParametersManager& /*animated_parameters_manager*/,
+    InternalTimestamp /*start_timestamp*/,
+    InternalTimestamp /*end_timestamp*/) {
   const auto& ordered_labels =
       LookupInMap(audio_element_id_to_ordered_labels_, audio_element_id,
                   "Ordered labels for audio element ID");
@@ -767,6 +771,8 @@ absl::Status OarLayoutRenderer::PerElementOperation(
 absl::Status OarLayoutRenderer::FinalizeOperation(
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
         id_to_parameter_block,
+    const AnimatedParametersManager& /*animated_parameters_manager*/,
+    InternalTimestamp /*start_timestamp*/, InternalTimestamp /*end_timestamp*/,
     std::vector<std::vector<InternalSampleType>>& rendered_samples,
     std::vector<absl::Span<const InternalSampleType>>& valid_rendered_samples) {
   // Update output mix gain.

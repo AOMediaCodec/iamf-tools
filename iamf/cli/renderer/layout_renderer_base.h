@@ -20,6 +20,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/types/span.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/labeled_frame.h"
 #include "iamf/cli/parameter_block_with_data.h"
@@ -47,6 +48,10 @@ class LayoutRendererBase {
    *
    * \param id_to_labeled_frame Map from Audio Element ID to its labeled frame.
    * \param id_to_parameter_block Map from Parameter ID to its parameter block.
+   * \param animated_parameters_manager Manager providing animated mix gain and
+   *        position segments.
+   * \param start_timestamp Inclusive start timestamp of temporal unit.
+   * \param end_timestamp Exclusive end timestamp of temporal unit.
    * \param rendered_samples Output buffer for the mixed and rendered samples.
    * \param valid_rendered_samples Output span view of the valid rendered
    *        samples.
@@ -56,6 +61,8 @@ class LayoutRendererBase {
       const IdLabeledFrameMap& id_to_labeled_frame,
       const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
           id_to_parameter_block,
+      const AnimatedParametersManager& animated_parameters_manager,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
       std::vector<std::vector<InternalSampleType>>& rendered_samples,
       std::vector<absl::Span<const InternalSampleType>>&
           valid_rendered_samples);
@@ -99,6 +106,10 @@ class LayoutRendererBase {
    * \param element_mix_gain Mix gain parameter definition for audio
    *        element.
    * \param id_to_parameter_block Map from parameter ID to parameter block.
+   * \param animated_parameters_manager Manager providing animated mix gain and
+   *        position segments.
+   * \param start_timestamp Inclusive start timestamp of temporal unit.
+   * \param end_timestamp Exclusive end timestamp of temporal unit.
    * \return `absl::OkStatus()` on success, or specific status on failure.
    */
   virtual absl::Status PerElementOperation(
@@ -106,11 +117,17 @@ class LayoutRendererBase {
       const LabeledFrame& labeled_frame,
       const MixGainParamDefinition& element_mix_gain,
       const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-          id_to_parameter_block) = 0;
+          id_to_parameter_block,
+      const AnimatedParametersManager& animated_parameters_manager,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) = 0;
 
   /*!\brief Hook called to finalize rendering after loop over elements.
    *
    * \param id_to_parameter_block Map from parameter ID to parameter block.
+   * \param animated_parameters_manager Manager providing animated mix gain and
+   *        position segments.
+   * \param start_timestamp Inclusive start timestamp of temporal unit.
+   * \param end_timestamp Exclusive end timestamp of temporal unit.
    * \param rendered_samples Output buffer for mixed and rendered samples.
    * \param valid_rendered_samples Output span view of valid rendered
    *        samples.
@@ -119,6 +136,8 @@ class LayoutRendererBase {
   virtual absl::Status FinalizeOperation(
       const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
           id_to_parameter_block,
+      const AnimatedParametersManager& animated_parameters_manager,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
       std::vector<std::vector<InternalSampleType>>& rendered_samples,
       std::vector<absl::Span<const InternalSampleType>>&
           valid_rendered_samples) = 0;

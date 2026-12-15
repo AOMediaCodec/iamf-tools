@@ -1033,6 +1033,7 @@ cc_library(
     srcs = ["rendering_mix_presentation_finalizer.cc"],
     hdrs = ["rendering_mix_presentation_finalizer.h"],
     deps = [
+        ":animated_parameters_manager",
         ":audio_element_with_data",
         ":cli_util",
         ":demixing_manager",
@@ -1048,7 +1049,9 @@ cc_library(
         "//iamf/obu:codec_config",
         "//iamf/obu:loudness_info",
         "//iamf/obu:mix_presentation",
+        "//iamf/obu:parameter_block",
         "//iamf/obu:types",
+        "//iamf/obu/param_definitions:param_definition_variant",
         "@abseil-cpp//absl/base:nullability",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/container:flat_hash_set",

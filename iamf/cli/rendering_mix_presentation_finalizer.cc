@@ -33,6 +33,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/cli_util.h"
 #include "iamf/cli/demixing_manager.h"
@@ -48,6 +49,8 @@
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/loudness_info.h"
 #include "iamf/obu/mix_presentation.h"
+#include "iamf/obu/param_definitions/param_definition_variant.h"
+#include "iamf/obu/parameter_block.h"
 #include "iamf/obu/types.h"
 
 namespace iamf_tools {
@@ -356,6 +359,8 @@ absl::Status RenderWriteAndCalculateLoudnessForTemporalUnit(
     const IdLabeledFrameMap& id_to_labeled_frame,
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
         id_to_parameter_block,
+    const AnimatedParametersManager& animated_parameters_manager,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
     std::vector<SubMixRenderingMetadata>& rendering_metadata_for_sub_mixes) {
   for (auto& sub_mix_rendering_metadata : rendering_metadata_for_sub_mixes) {
     for (auto& layout_rendering_metadata : sub_mix_rendering_metadata) {
@@ -367,8 +372,9 @@ absl::Status RenderWriteAndCalculateLoudnessForTemporalUnit(
         // to finalize.
         continue;
       }
-      RETURN_IF_NOT_OK(layout_rendering_metadata.layout_renderer->Render(
+      ABSL_RETURN_IF_ERROR(layout_rendering_metadata.layout_renderer->Render(
           id_to_labeled_frame, id_to_parameter_block,
+          animated_parameters_manager, start_timestamp, end_timestamp,
           layout_rendering_metadata.rendered_samples,
           layout_rendering_metadata.valid_rendered_samples));
       auto span_of_valid_rendered_samples =
@@ -449,6 +455,15 @@ RenderingMixPresentationFinalizer::Create(
         << "Loudness calculator factory is null so loudness will not be "
            "calculated.";
   }
+
+  absl::flat_hash_map<DecodedUleb128, ParamDefinitionVariant> param_definitions;
+  if (rendering_enabled) {
+    ABSL_RETURN_IF_ERROR(CollectAndValidateParamDefinitions(
+        audio_elements, mix_presentation_obus, param_definitions));
+  }
+  ABSL_ASSIGN_OR_RETURN(AnimatedParametersManager animated_parameters_manager,
+                        AnimatedParametersManager::Create(param_definitions));
+
   absl::flat_hash_map<DecodedUleb128, std::vector<SubMixRenderingMetadata>>
       mix_presentation_id_to_rendering_metadata;
   DescriptorObus::MixPresentationObus mix_presentation_obus_to_render;
@@ -476,7 +491,8 @@ RenderingMixPresentationFinalizer::Create(
 
   return RenderingMixPresentationFinalizer(
       std::move(mix_presentation_id_to_rendering_metadata),
-      std::move(mix_presentation_obus_to_render));
+      std::move(mix_presentation_obus_to_render),
+      std::move(animated_parameters_manager));
 }
 
 absl::Status RenderingMixPresentationFinalizer::PushTemporalUnit(
@@ -497,25 +513,40 @@ absl::Status RenderingMixPresentationFinalizer::PushTemporalUnit(
           "GetFinalizedMixPresentationOBUs() has been called.");
   }
 
-  // First organize parameter blocks by IDs.
+  ABSL_RETURN_IF_ERROR(Validate(start_timestamp, std::less<InternalTimestamp>(),
+                                end_timestamp,
+                                "temporal unit start_timestamp < "));
+
+  // Validate headers and timestamps before mutating parameter trackers.
   absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>
       id_to_parameter_block;
   for (const auto& parameter_block : parameter_blocks) {
-    RETURN_IF_NOT_OK(CompareTimestamps(
+    ABSL_RETURN_IF_ERROR(
+        ValidateNotNull(parameter_block.obu, "ParameterBlockWithData.obu"));
+    ABSL_RETURN_IF_ERROR(CompareTimestamps(
         start_timestamp, parameter_block.start_timestamp,
         "In PushTemporalUnit(), parameter blocks start time:"));
-    RETURN_IF_NOT_OK(
+    ABSL_RETURN_IF_ERROR(
         CompareTimestamps(end_timestamp, parameter_block.end_timestamp,
                           "In PushTemporalUnit(), parameter blocks end time:"));
     id_to_parameter_block[parameter_block.obu->parameter_id_] =
         &parameter_block;
   }
+  for (const auto& parameter_block : parameter_blocks) {
+    if (animated_parameters_manager_.Contains(
+            parameter_block.obu->parameter_id_)) {
+      ABSL_RETURN_IF_ERROR(
+          animated_parameters_manager_.AddParameterBlock(parameter_block));
+    }
+  }
   for (auto& [unused_mix_presentation_id, sub_mix_rendering_metadata] :
        mix_presentation_id_to_sub_mix_rendering_metadata_) {
-    RETURN_IF_NOT_OK(RenderWriteAndCalculateLoudnessForTemporalUnit(
+    ABSL_RETURN_IF_ERROR(RenderWriteAndCalculateLoudnessForTemporalUnit(
         id_to_labeled_frame, id_to_parameter_block,
+        animated_parameters_manager_, start_timestamp, end_timestamp,
         sub_mix_rendering_metadata));
   }
+  animated_parameters_manager_.AdvanceTo(end_timestamp);
   return absl::OkStatus();
 }
 

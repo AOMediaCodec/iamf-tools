@@ -25,6 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/descriptor_obus.h"
 #include "iamf/cli/loudness_calculator_base.h"
@@ -247,15 +248,19 @@ class RenderingMixPresentationFinalizer {
    *        ID to rendering metadata for each sub-mix.
    * \param mix_presentation_obus Mix presentation OBUs to render and measure
    *        the loudness of.
+   * \param animated_parameters_manager Manager tracking animated mix gain and
+   *        position parameters.
    */
   RenderingMixPresentationFinalizer(
       absl::flat_hash_map<DecodedUleb128,
                           std::vector<SubMixRenderingMetadata>>&&
           mix_presentation_id_to_sub_mix_rendering_metadata,
-      DescriptorObus::MixPresentationObus&& mix_presentation_obus)
+      DescriptorObus::MixPresentationObus&& mix_presentation_obus,
+      AnimatedParametersManager animated_parameters_manager)
       : mix_presentation_id_to_sub_mix_rendering_metadata_(
             std::move(mix_presentation_id_to_sub_mix_rendering_metadata)),
-        mix_presentation_obus_(std::move(mix_presentation_obus)) {}
+        mix_presentation_obus_(std::move(mix_presentation_obus)),
+        animated_parameters_manager_(std::move(animated_parameters_manager)) {}
 
   State state_ = kAcceptingTemporalUnits;
 
@@ -266,6 +271,10 @@ class RenderingMixPresentationFinalizer {
 
   // Mix Presentation OBUs to render and measure the loudness of.
   DescriptorObus::MixPresentationObus mix_presentation_obus_;
+
+  // Tracks animated mix gain and object position parameters across temporal
+  // units.
+  AnimatedParametersManager animated_parameters_manager_;
 };
 
 }  // namespace iamf_tools

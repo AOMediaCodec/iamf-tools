@@ -22,9 +22,11 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/types/span.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/channel_label.h"
 #include "iamf/cli/demixing_manager.h"
@@ -146,6 +148,8 @@ class DefaultLayoutRendererTest : public ::testing::Test {
     sub_mix_audio_elements_.push_back(sub_mix_audio_element);
   }
 
+  void SetUp() override { ASSERT_THAT(animated_parameters_manager_, IsOk()); }
+
   std::unique_ptr<DefaultLayoutRenderer> CreateRealRenderer() const {
     RendererFactory renderer_factory;
     return DefaultLayoutRenderer::Create(
@@ -176,6 +180,8 @@ class DefaultLayoutRendererTest : public ::testing::Test {
   // Auxiliary data and buffers for rendering.
   absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>
       id_to_parameter_block_;
+  absl::StatusOr<AnimatedParametersManager> animated_parameters_manager_ =
+      AnimatedParametersManager::Create({});
   std::vector<std::vector<InternalSampleType>> rendered_samples_;
   std::vector<absl::Span<const InternalSampleType>> valid_rendered_samples_;
 };
@@ -295,6 +301,8 @@ TEST_F(DefaultLayoutRendererTest, RenderSuccess) {
           {kL2, std::vector<InternalSampleType>(kNumSamplesPerFrame, 0.0)},
           {kR2, std::vector<InternalSampleType>(kNumSamplesPerFrame, 0.0)}}};
   EXPECT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -320,6 +328,8 @@ TEST_F(DefaultLayoutRendererTest, RenderFailsWhenFrameHasTooManySamples) {
       .label_to_samples = {{kL2, std::vector<InternalSampleType>(9, 0.0)},
                            {kR2, std::vector<InternalSampleType>(9, 0.0)}}};
   EXPECT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -343,6 +353,8 @@ TEST_F(DefaultLayoutRendererTest, RenderSucceedsWithFullyTrimmedFrame) {
           {kL2, std::vector<InternalSampleType>(kNumSamplesPerFrame, 0.0)},
           {kR2, std::vector<InternalSampleType>(kNumSamplesPerFrame, 0.0)}}};
   EXPECT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
   ASSERT_EQ(valid_rendered_samples_.size(), kNumChannelsForStereo);
@@ -370,6 +382,8 @@ TEST_F(DefaultLayoutRendererTest, AppliesElementGainOffsetValueTypePerElement) {
   id_to_labeled_frame.emplace(kSecondAudioElementId, unity_frame);
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -391,6 +405,8 @@ TEST_F(DefaultLayoutRendererTest, AppliesElementGainOffsetRangeTypeDefault) {
   const IdLabeledFrameMap id_to_labeled_frame = CreateUnityStereoLabeledFrame();
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -412,6 +428,8 @@ TEST_F(DefaultLayoutRendererTest, IgnoresExtensionTypeElementGainOffset) {
   const IdLabeledFrameMap id_to_labeled_frame = CreateUnityStereoLabeledFrame();
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -451,6 +469,8 @@ TEST_F(DefaultLayoutRendererTest,
   const IdLabeledFrameMap id_to_labeled_frame = CreateUnityStereoLabeledFrame();
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 

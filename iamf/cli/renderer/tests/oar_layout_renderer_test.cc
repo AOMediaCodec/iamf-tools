@@ -22,9 +22,11 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/types/span.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/channel_label.h"
 #include "iamf/cli/demixing_manager.h"
@@ -131,6 +133,8 @@ class OarLayoutRendererTest : public ::testing::Test {
     id_to_labeled_frame_[kAudioElementId] =
         CreateLabeledFrame(kCommonNumSamplesPerFrame);
   }
+
+  void SetUp() override { ASSERT_THAT(animated_parameters_manager_, IsOk()); }
 
   void CreateScalableAudioElementForLayout(
       DecodedUleb128 audio_element_id,
@@ -380,6 +384,8 @@ class OarLayoutRendererTest : public ::testing::Test {
   absl::flat_hash_map<DecodedUleb128, RenderingConfig> id_to_rendering_config_;
 
   IdLabeledFrameMap id_to_labeled_frame_;
+  absl::StatusOr<AnimatedParametersManager> animated_parameters_manager_ =
+      AnimatedParametersManager::Create({});
   std::vector<ParameterBlockWithData> parameter_blocks_;
   std::vector<std::vector<InternalSampleType>> rendered_samples_;
   std::vector<absl::Span<const InternalSampleType>> valid_rendered_samples_;
@@ -579,6 +585,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceeds5_1ToStereo) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -600,6 +608,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsStereoToStereo) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -621,6 +631,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceeds5_1_2ToStereo) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -635,6 +647,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithNoDemixingInfo) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -651,6 +665,8 @@ TEST_F(OarLayoutRendererTest,
   id_to_parameter_block_.clear();
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -687,6 +703,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithBinauralLayout) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -701,6 +719,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithFewerSamplesThanFrameSize) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
   EXPECT_EQ(valid_rendered_samples_.size(), kTwoChannelsForStereo);
@@ -719,6 +739,8 @@ TEST_F(OarLayoutRendererTest, RenderFailsWithMoreSamplesThanFrameSize) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -733,6 +755,8 @@ TEST_F(OarLayoutRendererTest, RenderFailsWhenLabeledFrameIsMissing) {
   id_to_labeled_frame_.clear();
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -758,6 +782,8 @@ TEST_F(OarLayoutRendererTest, RenderFailsWhenTrimmingIsDifferent) {
       kTrimmingFiveSamples + 1;
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -772,6 +798,8 @@ TEST_F(OarLayoutRendererTest, RenderFailsWhenInputAudioSamplesOutOfRange) {
       std::numeric_limits<double>::max();
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -782,6 +810,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithSceneBasedAudioElement) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -796,6 +826,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithOneObjectBasedAudioElement) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -813,6 +845,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithTwoObjectBasedAudioElement) {
   ASSERT_NE(renderer, nullptr);
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -841,10 +875,14 @@ TEST_F(OarLayoutRendererTest, RenderRendersSingleObjectWithDefaultPositions) {
 
   ASSERT_THAT(
       polar_renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                             *animated_parameters_manager_,
+                             /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                              polar_samples, polar_valid_samples),
       IsOk());
   ASSERT_THAT(
       cart8_renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                             *animated_parameters_manager_,
+                             /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                              cart8_samples, cart8_valid_samples),
       IsOk());
 
@@ -870,6 +908,8 @@ TEST_F(OarLayoutRendererTest,
   ASSERT_NE(renderer, nullptr);
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -899,6 +939,8 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWhenTrimmingIsConsistent) {
       kTrimmingFiveSamples;
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 }
@@ -920,6 +962,8 @@ TEST_F(OarLayoutRendererTest, RenderFailsWhenTrimmingAtEndIsDifferent) {
       kTrimmingFiveSamples + 1;
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -963,6 +1007,8 @@ TEST_F(OarLayoutRendererTest, RenderFailsWithMultipleSubblocksInDemixingInfo) {
       &two_subblocks_parameter_block_with_data;
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -1011,6 +1057,8 @@ TEST_F(OarLayoutRendererTest, RenderRendersObjectWithStepParameterBlock) {
   id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -1052,6 +1100,8 @@ TEST_F(OarLayoutRendererTest,
   id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -1093,6 +1143,8 @@ TEST_F(OarLayoutRendererTest,
   id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -1119,6 +1171,8 @@ TEST_F(OarLayoutRendererTest, RenderFailsWhenPositionParameterSubblockIsNull) {
   id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               Not(IsOk()));
 }
@@ -1134,6 +1188,8 @@ TEST_F(OarLayoutRendererTest, AppliesElementGainOffsetValueTypePerElement) {
   ASSERT_NE(renderer, nullptr);
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -1155,6 +1211,8 @@ TEST_F(OarLayoutRendererTest, AppliesElementGainOffsetRangeTypeDefault) {
   ASSERT_NE(renderer, nullptr);
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -1176,6 +1234,8 @@ TEST_F(OarLayoutRendererTest, IgnoresExtensionTypeElementGainOffset) {
   ASSERT_NE(renderer, nullptr);
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 
@@ -1212,6 +1272,8 @@ TEST_F(OarLayoutRendererTest,
           {kElementMixGainParameterId, &parameter_block_with_data}};
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block,
+                               *animated_parameters_manager_,
+                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
                                rendered_samples_, valid_rendered_samples_),
               IsOk());
 

@@ -95,6 +95,7 @@ cc_test(
     name = "default_layout_renderer_test",
     srcs = ["default_layout_renderer_test.cc"],
     deps = [
+        "//iamf/cli:animated_parameters_manager",
         "//iamf/cli:audio_element_with_data",
         "//iamf/cli:channel_label",
         "//iamf/cli:demixing_manager",
@@ -122,6 +123,7 @@ cc_test(
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/types:span",
         "@googletest//:gtest_main",
     ],
@@ -144,6 +146,7 @@ cc_test(
     name = "oar_layout_renderer_test",
     srcs = ["oar_layout_renderer_test.cc"],
     deps = [
+        "//iamf/cli:animated_parameters_manager",
         "//iamf/cli:audio_element_with_data",
         "//iamf/cli:channel_label",
         "//iamf/cli:demixing_manager",
@@ -176,6 +179,7 @@ cc_test(
         "//iamf/obu/tests:obu_test_utils",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/types:span",
         "@googletest//:gtest_main",
     ],

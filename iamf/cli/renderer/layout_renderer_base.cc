@@ -20,7 +20,9 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/types/span.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/common/q_format_or_floating_point.h"
@@ -72,6 +74,8 @@ absl::Status LayoutRendererBase::Render(
     const IdLabeledFrameMap& id_to_labeled_frame,
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
         id_to_parameter_block,
+    const AnimatedParametersManager& animated_parameters_manager,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
     std::vector<std::vector<InternalSampleType>>& rendered_samples,
     std::vector<absl::Span<const InternalSampleType>>& valid_rendered_samples) {
   RETURN_IF_NOT_OK(
@@ -86,12 +90,14 @@ absl::Status LayoutRendererBase::Render(
     if (!labeled_frame.ok()) {
       return labeled_frame.status();
     }
-    RETURN_IF_NOT_OK(PerElementOperation(i, audio_element_id, *labeled_frame,
-                                         element_mix_gain,
-                                         id_to_parameter_block));
+    ABSL_RETURN_IF_ERROR(PerElementOperation(
+        i, audio_element_id, *labeled_frame, element_mix_gain,
+        id_to_parameter_block, animated_parameters_manager, start_timestamp,
+        end_timestamp));
   }
 
-  return FinalizeOperation(id_to_parameter_block, rendered_samples,
+  return FinalizeOperation(id_to_parameter_block, animated_parameters_manager,
+                           start_timestamp, end_timestamp, rendered_samples,
                            valid_rendered_samples);
 }
 

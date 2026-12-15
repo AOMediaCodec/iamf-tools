@@ -108,6 +108,7 @@ cc_library(
     deps = [
         ":audio_element_renderer_base",
         ":layout_renderer_base",
+        "//iamf/cli:animated_parameters_manager",
         "//iamf/cli:audio_element_with_data",
         "//iamf/cli:demixing_manager",
         "//iamf/cli:labeled_frame",
@@ -136,6 +137,7 @@ cc_library(
     srcs = ["layout_renderer_base.cc"],
     hdrs = ["layout_renderer_base.h"],
     deps = [
+        "//iamf/cli:animated_parameters_manager",
         "//iamf/cli:demixing_manager",
         "//iamf/cli:labeled_frame",
         "//iamf/cli:parameter_block_with_data",
@@ -149,6 +151,7 @@ cc_library(
         "//iamf/obu/param_definitions:mix_gain_param_definition",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/types:span",
     ],
 )
@@ -181,6 +184,7 @@ cc_library(
         ":layout_renderer_base",
         ":oar_wrapper",
         ":renderer_utils",
+        "//iamf/cli:animated_parameters_manager",
         "//iamf/cli:audio_element_with_data",
         "//iamf/cli:channel_label",
         "//iamf/cli:demixing_manager",

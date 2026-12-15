@@ -26,6 +26,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
@@ -50,7 +51,14 @@
 #include "iamf/common/q_format_or_floating_point.h"
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/loudness_info.h"
+#include "iamf/obu/mix_gain_parameter_data.h"
 #include "iamf/obu/mix_presentation.h"
+#include "iamf/obu/obu_header.h"
+#include "iamf/obu/param_definitions/mix_gain_param_definition.h"
+#include "iamf/obu/param_definitions/polar_param_definition.h"
+#include "iamf/obu/param_definitions/subblock_schedule.h"
+#include "iamf/obu/parameter_block.h"
+#include "iamf/obu/rendering_config.h"
 #include "iamf/obu/types.h"
 #include "src/google/protobuf/repeated_ptr_field.h"
 
@@ -181,11 +189,15 @@ class FinalizerTest : public ::testing::Test {
   void IterativeRenderingExpectOk(
       RenderingMixPresentationFinalizer& finalizer,
       const std::list<ParameterBlockWithData>& parameter_blocks) {
+    const InternalTimestamp frame_duration = kEndTime - kStartTime;
+    InternalTimestamp start_timestamp = kStartTime;
     for (const auto& id_to_labeled_frame : ordered_labeled_frames_) {
       ASSERT_TRUE(id_to_labeled_frame.contains(kAudioElementId));
-      EXPECT_THAT(finalizer.PushTemporalUnit(id_to_labeled_frame, kStartTime,
-                                             kEndTime, parameter_blocks),
+      EXPECT_THAT(finalizer.PushTemporalUnit(
+                      id_to_labeled_frame, start_timestamp,
+                      start_timestamp + frame_duration, parameter_blocks),
                   IsOk());
+      start_timestamp += frame_duration;
     }
 
     EXPECT_THAT(finalizer.FinalizePushingTemporalUnits(), IsOk());
@@ -296,6 +308,24 @@ TEST_F(FinalizerTest, CreateFailsWitMismatchingNumSamplesPerFrame) {
           trimming_settings_, loudness_calculator_factory_.get(),
           audio_elements_, sample_processor_factory_, obus_to_finalize_),
       Not(IsOk()));
+}
+
+TEST_F(FinalizerTest, CreateFailsWithInvalidPositionParamDefinition) {
+  PrepareObusForLabelToSamples({{kL2, {0}}, {kR2, {2}}});
+  PolarParamDefinition invalid_polar(
+      {.parameter_id = 1000, .parameter_rate = kCommonParameterRate});
+  invalid_polar.default_azimuth_ = 181;
+  obus_to_finalize_.back()
+      .sub_mixes_[0]
+      .audio_elements[0]
+      .rendering_config.rendering_config_param_definitions.push_back(
+          RenderingConfigParamDefinition::Create(invalid_polar, {}));
+
+  EXPECT_THAT(
+      RenderingMixPresentationFinalizer::Create(
+          trimming_settings_, loudness_calculator_factory_.get(),
+          audio_elements_, sample_processor_factory_, obus_to_finalize_),
+      StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST_F(FinalizerTest, CreatesWavFileWhenRenderingIsSupported) {
@@ -740,6 +770,62 @@ TEST_F(FinalizerTest, PushTemporalUnitSucceedsWithValidInput) {
                                          kEndTime,
                                          /*parameter_blocks=*/{}),
               IsOk());
+}
+
+TEST_F(FinalizerTest,
+       PushTemporalUnitReturnsInvalidArgumentWhenStartNotBeforeEnd) {
+  PrepareObusForLabelToSamples({{kL2, {0}}, {kR2, {2}}});
+  RenderingMixPresentationFinalizer finalizer = CreateFinalizerExpectOk();
+
+  EXPECT_THAT(finalizer.PushTemporalUnit(ordered_labeled_frames_[0],
+                                         /*start_timestamp=*/10,
+                                         /*end_timestamp=*/10, {}),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(finalizer.PushTemporalUnit(ordered_labeled_frames_[0],
+                                         /*start_timestamp=*/11,
+                                         /*end_timestamp=*/10, {}),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST_F(FinalizerTest, PushTemporalUnitRoutesAnimatedBlocksAndAdvancesCutoff) {
+  PrepareObusForLabelToSamples({{kL2, {0}}, {kR2, {2}}});
+  RenderingMixPresentationFinalizer finalizer = CreateFinalizerExpectOk();
+  const absl::StatusOr<SubblockSchedule> schedule =
+      SubblockSchedule::CreateWithConstantSubblockDuration(kNumSamplesPerFrame,
+                                                           kNumSamplesPerFrame);
+  ASSERT_THAT(schedule, IsOk());
+  const MixGainParamDefinition& mix_gain_def =
+      obus_to_finalize_.front().sub_mixes_[0].output_mix_gain;
+  auto push_block = [&](std::unique_ptr<ParameterBlockObu> obu,
+                        InternalTimestamp start) {
+    std::list<ParameterBlockWithData> blocks;
+    blocks.push_back({std::move(obu), start, start + kNumSamplesPerFrame});
+    return finalizer.PushTemporalUnit(ordered_labeled_frames_[0], start,
+                                      start + kNumSamplesPerFrame, blocks);
+  };
+  auto make_mix_gain_obu = [&]() {
+    std::unique_ptr<ParameterBlockObu> obu =
+        ParameterBlockObu::CreateMode1(ObuHeader{}, mix_gain_def, *schedule);
+    if (obu != nullptr) {
+      obu->subblocks_[0] = std::make_unique<MixGainParameterData>();
+    }
+    return obu;
+  };
+
+  EXPECT_THAT(push_block(nullptr, 0),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  ASSERT_THAT(finalizer.PushTemporalUnit(ordered_labeled_frames_[0], 0,
+                                         kNumSamplesPerFrame, {}),
+              IsOk());
+
+  std::unique_ptr<ParameterBlockObu> stale_obu = make_mix_gain_obu();
+  ASSERT_NE(stale_obu, nullptr);
+  EXPECT_THAT(push_block(std::move(stale_obu), 0),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  std::unique_ptr<ParameterBlockObu> valid_obu = make_mix_gain_obu();
+  ASSERT_NE(valid_obu, nullptr);
+  EXPECT_THAT(push_block(std::move(valid_obu), kNumSamplesPerFrame), IsOk());
 }
 
 TEST_F(FinalizerTest, FullIterativeRenderingSucceedsWithValidInput) {

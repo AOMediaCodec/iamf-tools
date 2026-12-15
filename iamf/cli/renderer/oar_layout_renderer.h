@@ -22,6 +22,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/types/span.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/channel_label.h"
 #include "iamf/cli/demixing_manager.h"
@@ -131,6 +132,10 @@ class OarLayoutRenderer : public LayoutRendererBase {
    * \param element_mix_gain Mix gain parameter definition for audio
    *        element.
    * \param id_to_parameter_block Map from parameter ID to parameter block.
+   * \param animated_parameters_manager Manager providing animated mix gain and
+   *        position segments.
+   * \param start_timestamp Inclusive start timestamp of temporal unit.
+   * \param end_timestamp Exclusive end timestamp of temporal unit.
    * \return `absl::OkStatus()` on success, or specific status on
    *         failure.
    */
@@ -139,11 +144,18 @@ class OarLayoutRenderer : public LayoutRendererBase {
       const LabeledFrame& labeled_frame,
       const MixGainParamDefinition& element_mix_gain,
       const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-          id_to_parameter_block) override;
+          id_to_parameter_block,
+      const AnimatedParametersManager& animated_parameters_manager,
+      InternalTimestamp start_timestamp,
+      InternalTimestamp end_timestamp) override;
 
   /*!\brief Finalizes rendering operation after processing elements.
    *
    * \param id_to_parameter_block Map from parameter ID to parameter block.
+   * \param animated_parameters_manager Manager providing animated mix gain and
+   *        position segments.
+   * \param start_timestamp Inclusive start timestamp of temporal unit.
+   * \param end_timestamp Exclusive end timestamp of temporal unit.
    * \param rendered_samples Output buffer for mixed and rendered samples.
    * \param valid_rendered_samples Output span view of valid rendered
    *        samples.
@@ -153,6 +165,8 @@ class OarLayoutRenderer : public LayoutRendererBase {
   absl::Status FinalizeOperation(
       const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
           id_to_parameter_block,
+      const AnimatedParametersManager& animated_parameters_manager,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
       std::vector<std::vector<InternalSampleType>>& rendered_samples,
       std::vector<absl::Span<const InternalSampleType>>& valid_rendered_samples)
       override;

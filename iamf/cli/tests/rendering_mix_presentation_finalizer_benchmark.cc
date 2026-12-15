@@ -129,11 +129,12 @@ static void BM_PushTemporalUnit(
   // `RenderingMixPresentationFinalizer::PushTemporalUnit()`, which will
   // render the samples to layouts.
   std::list<ParameterBlockWithData> empty_parameter_blocks;
+  InternalTimestamp start_timestamp = 0;
   for (auto _ : state) {
-    ABSL_CHECK_OK(finalizer.PushTemporalUnit(id_to_labeled_frame,
-                                             /*start_timestamp=*/0,
-                                             /*end_timestamp=*/num_ticks,
-                                             empty_parameter_blocks));
+    ABSL_CHECK_OK(finalizer.PushTemporalUnit(
+        id_to_labeled_frame, start_timestamp, start_timestamp + num_ticks,
+        empty_parameter_blocks));
+    start_timestamp += num_ticks;
   }
 }
 

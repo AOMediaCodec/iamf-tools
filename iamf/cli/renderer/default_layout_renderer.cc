@@ -30,6 +30,7 @@
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "absl/types/span.h"
+#include "iamf/cli/animated_parameters_manager.h"
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/labeled_frame.h"
@@ -264,7 +265,10 @@ absl::Status DefaultLayoutRenderer::PerElementOperation(
     const LabeledFrame& labeled_frame,
     const MixGainParamDefinition& element_mix_gain,
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-        id_to_parameter_block) {
+        id_to_parameter_block,
+    const AnimatedParametersManager& /*animated_parameters_manager*/,
+    InternalTimestamp /*start_timestamp*/,
+    InternalTimestamp /*end_timestamp*/) {
   RETURN_IF_NOT_OK(RenderLabeledFrameToLayout(
       labeled_frame, common_num_samples_per_frame_, *renderers_[index],
       rendered_audio_elements_[index]));
@@ -277,6 +281,8 @@ absl::Status DefaultLayoutRenderer::PerElementOperation(
 absl::Status DefaultLayoutRenderer::FinalizeOperation(
     const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
         id_to_parameter_block,
+    const AnimatedParametersManager& /*animated_parameters_manager*/,
+    InternalTimestamp /*start_timestamp*/, InternalTimestamp /*end_timestamp*/,
     std::vector<std::vector<InternalSampleType>>& rendered_samples,
     std::vector<absl::Span<const InternalSampleType>>& valid_rendered_samples) {
   // Mix the audio elements.
