@@ -1006,6 +1006,13 @@ void ScanTemporalUnits(
   // current TU (each substream emits exactly one frame per TU in IAMF). The
   // cumulative sum of finalised `num_samples` feeds each successive entry's
   // `start_timestamp`.
+  //
+  // In case (b) the next TU's parameter blocks arrive before the audio frame
+  // that reveals the boundary. `next_tu_start_byte_offset` holds the offset of
+  // the first parameter block seen since the last audio frame, so that the
+  // next TU's entry starts at its parameter blocks and not at its first audio
+  // frame.
+  int64_t next_tu_start_byte_offset = -1;
   struct PendingTu {
     int64_t start_byte_offset = -1;
     uint64_t num_samples = 0;
@@ -1147,7 +1154,13 @@ void ScanTemporalUnits(
         // frame to the new one.
         if (pending_tu.substreams_seen.contains(substream_id)) {
           finalize_tu();
+          if (next_tu_start_byte_offset >= 0) {
+            note_tu_start(static_cast<size_t>(next_tu_start_byte_offset));
+          }
         }
+        // Parameter blocks between two audio frames of one TU do not start
+        // a TU.
+        next_tu_start_byte_offset = -1;
         note_tu_start(frame_start_offset);
         // First audio frame in a new TU supplies the canonical trim values.
         // Subsequent frames in the same TU carry identical values in
@@ -1187,6 +1200,9 @@ void ScanTemporalUnits(
           break;
         }
         note_tu_start(block_start_offset);
+        if (next_tu_start_byte_offset < 0) {
+          next_tu_start_byte_offset = static_cast<int64_t>(block_start_offset);
+        }
         auto def_it = param_definition_variants.find(*peek_id);
         if (def_it == param_definition_variants.end()) {
           // Descriptors didn't declare this parameter id; we can't parse the
@@ -1241,6 +1257,7 @@ void ScanTemporalUnits(
         // finalise whatever pending frames preceded it, then begin the next
         // TU at the TD's byte offset.
         finalize_tu();
+        next_tu_start_byte_offset = -1;
         note_tu_start(td_start_offset);
         ++out.temporal_delimiter_count;
         // Header parsed and the OBU size fit in the buffer, so a skip failure
