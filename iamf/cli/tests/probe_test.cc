@@ -831,6 +831,68 @@ TEST(Probe, TemporalUnitScanIndexesUnitsFromTheirLeadingParameterBlocks) {
   EXPECT_EQ(units[2].byte_offset_from_scan_start, third_unit_offset);
 }
 
+// A parameter block between two audio frames of one unit belongs to that unit,
+// and several parameter blocks in a row all belong to the unit that follows.
+TEST(Probe, TemporalUnitScanAssignsParameterBlocksToTheirUnits) {
+  constexpr DecodedUleb128 kSubstreamIdA = 11;
+  constexpr DecodedUleb128 kSubstreamIdB = 22;
+
+  const IASequenceHeaderObu sequence_header(ObuHeader(),
+                                            ProfileVersion::kIamfSimpleProfile,
+                                            ProfileVersion::kIamfBaseProfile);
+  DescriptorObus::CodecConfigsById codec_configs;
+  AddOpusCodecConfigWithId(kCodecConfigId, codec_configs);
+  DescriptorObus::AudioElementsById audio_elements;
+  AddAmbisonicsMonoAudioElementWithSubstreamIds(kAudioElementId, kCodecConfigId,
+                                                {kSubstreamIdA, kSubstreamIdB},
+                                                codec_configs, audio_elements);
+  DescriptorObus::MixPresentationObus mix_presentations;
+  AddMixPresentationObuWithAudioElementIds(kMixPresentationId,
+                                           {kAudioElementId}, kParameterId,
+                                           kParameterRate, mix_presentations);
+  std::list<const ObuBase*> obus = {&sequence_header};
+  for (const auto& [_, obu] : codec_configs) obus.push_back(&obu);
+  for (const auto& [_, element] : audio_elements) obus.push_back(&element.obu);
+  for (const auto& mp : mix_presentations) obus.push_back(&mp);
+  auto data = SerializeObusExpectOk(obus);
+  const size_t descriptor_size = data.size();
+
+  const auto mix_gain_def =
+      MakeMixGainParamDefinitionMode1(kParameterId, kParameterRate);
+  auto block = MakeMixGainBlock(mix_gain_def, /*duration=*/8,
+                                AnimatedParameterData<int16_t>::MakeStep(256));
+  const auto block_bytes = SerializeObusExpectOk({block.get()});
+  const auto append_block = [&]() {
+    data.insert(data.end(), block_bytes.begin(), block_bytes.end());
+  };
+
+  // The first unit has a parameter block between its two audio frames.
+  AppendAudioFrame(kSubstreamIdA, &data);
+  append_block();
+  AppendAudioFrame(kSubstreamIdB, &data);
+  // The second unit has no parameter block.
+  const size_t second_unit_offset = data.size() - descriptor_size;
+  AppendAudioFrame(kSubstreamIdA, &data);
+  AppendAudioFrame(kSubstreamIdB, &data);
+  // The third unit has two parameter blocks before its audio frames.
+  const size_t third_unit_offset = data.size() - descriptor_size;
+  append_block();
+  append_block();
+  AppendAudioFrame(kSubstreamIdA, &data);
+  AppendAudioFrame(kSubstreamIdB, &data);
+
+  ProbeOptions options;
+  options.scan_mode = ScanMode::kScanFull;
+  const auto report = Probe(absl::MakeConstSpan(data), options);
+  ASSERT_THAT(report, IsOk());
+  ASSERT_TRUE(report->temporal_unit_scan.has_value());
+  const auto& units = report->temporal_unit_scan->temporal_units;
+  ASSERT_EQ(units.size(), 3u);
+  EXPECT_EQ(units[0].byte_offset_from_scan_start, 0u);
+  EXPECT_EQ(units[1].byte_offset_from_scan_start, second_unit_offset);
+  EXPECT_EQ(units[2].byte_offset_from_scan_start, third_unit_offset);
+}
+
 TEST(Probe, TemporalUnitScanCancelledByCallback) {
   size_t descriptor_size = 0;
   auto data = SerializeMinimalIaSequence(&descriptor_size);
