@@ -29,6 +29,7 @@
 #include "iamf/cli/labeled_frame.h"
 #include "iamf/cli/mix_gain_state_tracker.h"
 #include "iamf/cli/parameter_block_with_data.h"
+#include "iamf/cli/position_state_tracker.h"
 #include "iamf/cli/renderer/layout_renderer_base.h"
 #include "iamf/cli/renderer/oar_wrapper.h"
 #include "iamf/obu/mix_presentation.h"
@@ -213,6 +214,12 @@ class OarLayoutRenderer : public LayoutRendererBase {
       const MixGainParamDefinition& mix_gain_param_definition,
       InternalTimestamp start_timestamp, InternalTimestamp end_timestamp);
 
+  // Updates object positions in OAR for temporal unit if applicable.
+  absl::Status MaybeUpdateObjectPositionsForOar(
+      uint32_t audio_element_id,
+      const AnimatedParametersManager& animated_parameters_manager,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp);
+
   // Mapping from Audio Element ID to ordered channel labels.
   const absl::flat_hash_map<DecodedUleb128, std::vector<ChannelLabel::Label>>
       audio_element_id_to_ordered_labels_;
@@ -256,6 +263,7 @@ class OarLayoutRenderer : public LayoutRendererBase {
   std::vector<absl::Span<InternalSampleType>> projected_samples_spans_;
   std::vector<absl::Span<const InternalSampleType>> input_spans_;
   std::vector<MixGainStateTracker::MixGainSegment> mix_gain_segments_;
+  std::vector<PositionStateTracker::PositionSegment> position_segments_;
 };
 
 }  // namespace iamf_tools

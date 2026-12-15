@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/functional/overload.h"
 #include "absl/log/absl_log.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
@@ -38,9 +39,11 @@
 #include "iamf/cli/labeled_frame.h"
 #include "iamf/cli/mix_gain_state_tracker.h"
 #include "iamf/cli/parameter_block_with_data.h"
+#include "iamf/cli/position_state_tracker.h"
 #include "iamf/cli/renderer/layout_renderer_base.h"
 #include "iamf/cli/renderer/oar_wrapper.h"
 #include "iamf/cli/renderer/renderer_utils.h"
+#include "iamf/cli/resolved_position_data.h"
 #include "iamf/cli/sample_processing_utils.h"
 #include "iamf/common/utils/macros.h"
 #include "iamf/common/utils/map_utils.h"
@@ -55,7 +58,6 @@
 #include "iamf/obu/param_definitions/cart16_param_definition.h"
 #include "iamf/obu/param_definitions/cart8_param_definition.h"
 #include "iamf/obu/param_definitions/demixing_param_definition.h"
-#include "iamf/obu/param_definitions/dual_polar_param_definition.h"
 #include "iamf/obu/param_definitions/mix_gain_param_definition.h"
 #include "iamf/obu/param_definitions/param_definition_base.h"
 #include "iamf/obu/param_definitions/polar_param_definition.h"
@@ -411,81 +413,34 @@ absl::Status MaybeUpdateDownMixModeForOar(
   return absl::OkStatus();
 }
 
-absl::Status MaybeUpdateObjectPositionsForOar(
-    const uint32_t audio_element_id,
-    const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-        id_to_parameter_block,
-    const absl::flat_hash_map<DecodedUleb128, PositionParamVariant>&
-        audio_element_id_to_position_param_definitions,
-    const uint32_t num_samples_per_frame, OarWrapper& oar) {
-  const auto position_iter =
-      audio_element_id_to_position_param_definitions.find(audio_element_id);
-  if (position_iter == audio_element_id_to_position_param_definitions.end()) {
-    // No position param definition found for this audio element; skip.
-    return absl::OkStatus();
-  }
-
-  const auto& position_param_variant = position_iter->second;
-  const DecodedUleb128 parameter_id =
-      std::visit([](const auto& def) { return def.GetParameterId(); },
-                 position_param_variant);
-  const auto parameter_block_iter = id_to_parameter_block.find(parameter_id);
-  if (parameter_block_iter == id_to_parameter_block.end()) {
-    // Default position will be used for this frame.
-    return oar.SetDefaultObjectPositions(
-        audio_element_id, num_samples_per_frame, position_param_variant);
-  }
-
-  // Now we have animated values; iterate through all subblocks.
-  RETURN_IF_NOT_OK(
-      ValidateNotNull(parameter_block_iter->second, "parameter_block"));
-  RETURN_IF_NOT_OK(ValidateNotNull(parameter_block_iter->second->obu,
-                                   "parameter_block->obu"));
-  const auto& parameter_block_obu = *parameter_block_iter->second->obu;
-  const auto num_subblocks = parameter_block_obu.GetNumSubblocks();
-  RETURN_IF_NOT_OK(ValidateContainerSizeEqual(
-      "subblocks_", parameter_block_obu.subblocks_, num_subblocks));
-  const bool is_polar =
-      std::holds_alternative<PolarParamDefinition>(position_param_variant) ||
-      std::holds_alternative<DualPolarParamDefinition>(position_param_variant);
-  for (DecodedUleb128 i = 0; i < num_subblocks; ++i) {
-    const auto subblock_duration = parameter_block_obu.GetSubblockDuration(i);
-    if (!subblock_duration.ok()) {
-      return subblock_duration.status();
-    }
-    const auto duration = static_cast<uint32_t>(*subblock_duration);
-    RETURN_IF_NOT_OK(
-        ValidateNotNull(parameter_block_obu.subblocks_[i], "subblocks_[i]"));
-    if (is_polar) {
-      // TODO(b/593523977): Temporary unpacking until PositionStateTracker lands
-      // and supplies resolved polar positions directly.
-      const auto& polar_data = *static_cast<const PolarPositionData*>(
-          parameter_block_obu.subblocks_[i].get());
-      const std::array<PolarPosition, 2> positions = {
-          polar_data.first_position(),
-          polar_data.second_position().value_or(PolarPosition{}),
-      };
-      const size_t num_positions = polar_data.is_dual() ? 2 : 1;
-      ABSL_RETURN_IF_ERROR(oar.UpdatePolarObjectPositions(
-          audio_element_id, duration,
-          absl::MakeConstSpan(positions).first(num_positions)));
-    } else {
-      // TODO(b/593523977): Temporary unpacking until PositionStateTracker lands
-      // and supplies resolved Cartesian positions directly.
-      const auto& cartesian_data = *static_cast<const CartesianPositionData*>(
-          parameter_block_obu.subblocks_[i].get());
-      const std::array<CartesianPosition, 2> positions = {
-          cartesian_data.first_position(),
-          cartesian_data.second_position().value_or(CartesianPosition{}),
-      };
-      const size_t num_positions = cartesian_data.is_dual() ? 2 : 1;
-      ABSL_RETURN_IF_ERROR(oar.UpdateCartesianObjectPositions(
-          audio_element_id, duration, cartesian_data.bit_depth(),
-          absl::MakeConstSpan(positions).first(num_positions)));
-    }
-  }
-
-  return absl::OkStatus();
+absl::Status ForwardResolvedPositionToOar(
+    uint32_t audio_element_id, uint32_t duration,
+    const ResolvedPositionData& position_data, OarWrapper& oar) {
+  return std::visit(
+      absl::Overload{
+          [&](const ResolvedPolarPositions& polar) {
+            if (polar.second_position().has_value()) {
+              const std::array<PolarPosition, 2> positions = {
+                  polar.first_position(), *polar.second_position()};
+              return oar.UpdatePolarObjectPositions(audio_element_id, duration,
+                                                    positions);
+            }
+            return oar.UpdatePolarObjectPositions(
+                audio_element_id, duration,
+                absl::MakeConstSpan(&polar.first_position(), 1));
+          },
+          [&](const ResolvedCartesianPositions& cartesian) {
+            if (cartesian.second_position().has_value()) {
+              const std::array<CartesianPosition, 2> positions = {
+                  cartesian.first_position(), *cartesian.second_position()};
+              return oar.UpdateCartesianObjectPositions(
+                  audio_element_id, duration, cartesian.bit_depth(), positions);
+            }
+            return oar.UpdateCartesianObjectPositions(
+                audio_element_id, duration, cartesian.bit_depth(),
+                absl::MakeConstSpan(&cartesian.first_position(), 1));
+          }},
+      position_data);
 }
 
 }  // namespace
@@ -700,10 +655,9 @@ absl::Status OarLayoutRenderer::PerElementOperation(
       common_num_samples_per_frame_, *oar_));
 
   // Update object positions if necessary.
-  RETURN_IF_NOT_OK(MaybeUpdateObjectPositionsForOar(
-      audio_element_id_uint32, id_to_parameter_block,
-      audio_element_id_to_position_param_definitions_,
-      common_num_samples_per_frame_, *oar_));
+  ABSL_RETURN_IF_ERROR(MaybeUpdateObjectPositionsForOar(
+      audio_element_id_uint32, animated_parameters_manager, start_timestamp,
+      end_timestamp));
 
   return absl::OkStatus();
 }
@@ -864,6 +818,34 @@ absl::Status OarLayoutRenderer::UpdateOutputMixGainForOar(
   for (const auto& segment : mix_gain_segments_) {
     ABSL_RETURN_IF_ERROR(oar_->UpdateOutputMixGain(
         segment.duration, default_gain_value, segment.mix_gain_parameter_data));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status OarLayoutRenderer::MaybeUpdateObjectPositionsForOar(
+    uint32_t audio_element_id,
+    const AnimatedParametersManager& animated_parameters_manager,
+    InternalTimestamp start_timestamp, InternalTimestamp end_timestamp) {
+  const auto position_iter =
+      audio_element_id_to_position_param_definitions_.find(audio_element_id);
+  if (position_iter == audio_element_id_to_position_param_definitions_.end()) {
+    // No position param definition found for this audio element; skip.
+    return absl::OkStatus();
+  }
+
+  const auto [parameter_id, parameter_rate] = std::visit(
+      [](const auto& def) {
+        return std::pair{def.GetParameterId(), def.GetParameterRate()};
+      },
+      position_iter->second);
+  ABSL_RETURN_IF_ERROR(ValidateParameterRateMatchesSampleRate(
+      parameter_rate, common_sample_rate_));
+  ABSL_RETURN_IF_ERROR(
+      animated_parameters_manager.FindPositionSegmentsStartingIn(
+          parameter_id, start_timestamp, end_timestamp, position_segments_));
+  for (const auto& segment : position_segments_) {
+    ABSL_RETURN_IF_ERROR(ForwardResolvedPositionToOar(
+        audio_element_id, segment.duration, segment.position_data, *oar_));
   }
   return absl::OkStatus();
 }

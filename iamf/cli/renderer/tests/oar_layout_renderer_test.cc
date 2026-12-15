@@ -49,12 +49,16 @@
 #include "iamf/obu/obu_header.h"
 #include "iamf/obu/param_definitions/cart8_param_definition.h"
 #include "iamf/obu/param_definitions/demixing_param_definition.h"
+#include "iamf/obu/param_definitions/dual_cart16_param_definition.h"
 #include "iamf/obu/param_definitions/dual_cart8_param_definition.h"
 #include "iamf/obu/param_definitions/dual_polar_param_definition.h"
 #include "iamf/obu/param_definitions/mix_gain_param_definition.h"
+#include "iamf/obu/param_definitions/param_definition_base.h"
+#include "iamf/obu/param_definitions/param_definition_variant.h"
 #include "iamf/obu/param_definitions/polar_param_definition.h"
 #include "iamf/obu/param_definitions/subblock_schedule.h"
 #include "iamf/obu/parameter_block.h"
+#include "iamf/obu/parameter_data.h"
 #include "iamf/obu/polar_position_data.h"
 #include "iamf/obu/rendering_config.h"
 #include "iamf/obu/tests/obu_test_utils.h"
@@ -100,13 +104,15 @@ MixGainParamDefinition CreateMixGainParamDefinition(
       parameter_id, parameter_rate, kCommonNumSamplesPerFrame));
 }
 
-absl::Status AddMixGainBlock(AnimatedParametersManager& manager,
-                             DecodedUleb128 parameter_id,
-                             InternalTimestamp start_timestamp,
-                             uint32_t duration,
-                             AnimatedParameterData<int16_t> gain_data) {
-  const MixGainParamDefinition param_definition(
-      MakeScheduleInParameterBlockBaseArgs(parameter_id, kCommonSampleRate));
+ParamDefinition::BaseArgs PositionBaseArgs(uint32_t rate = kCommonSampleRate) {
+  return MakeScheduleInParameterBlockBaseArgs(kPositionParameterId, rate);
+}
+
+absl::Status AddMode1SingleSubblock(AnimatedParametersManager& manager,
+                                    const ParamDefinition& param_definition,
+                                    InternalTimestamp start_timestamp,
+                                    uint32_t duration,
+                                    std::unique_ptr<ParameterData> subblock) {
   const absl::StatusOr<SubblockSchedule> schedule =
       SubblockSchedule::CreateWithConstantSubblockDuration(duration, duration);
   if (!schedule.ok()) {
@@ -117,14 +123,26 @@ absl::Status AddMixGainBlock(AnimatedParametersManager& manager,
   if (obu == nullptr) {
     return absl::InternalError("ParameterBlockObu::CreateMode1 failed.");
   }
-  obu->subblocks_[0] = std::make_unique<MixGainParameterData>(
-      MixGainParameterData::Make(gain_data));
+  obu->subblocks_[0] = std::move(subblock);
   return manager.AddParameterBlock(ParameterBlockWithData{
       .obu = std::move(obu),
       .start_timestamp = start_timestamp,
       .end_timestamp =
           start_timestamp + static_cast<InternalTimestamp>(duration),
   });
+}
+
+absl::Status AddMixGainBlock(AnimatedParametersManager& manager,
+                             DecodedUleb128 parameter_id,
+                             InternalTimestamp start_timestamp,
+                             uint32_t duration,
+                             AnimatedParameterData<int16_t> gain_data) {
+  const MixGainParamDefinition param_definition(
+      MakeScheduleInParameterBlockBaseArgs(parameter_id, kCommonSampleRate));
+  return AddMode1SingleSubblock(manager, param_definition, start_timestamp,
+                                duration,
+                                std::make_unique<MixGainParameterData>(
+                                    MixGainParameterData::Make(gain_data)));
 }
 
 auto AllStereoSamplesNear(double expected) {
@@ -287,7 +305,7 @@ class OarLayoutRendererTest : public ::testing::Test {
   void SetDefaultPolarPositionForAudioElement(DecodedUleb128 audio_element_id,
                                               int16_t azimuth, int8_t elevation,
                                               uint8_t distance) {
-    PolarParamDefinition polar_param_definition({});
+    PolarParamDefinition polar_param_definition(PositionBaseArgs());
     polar_param_definition.default_azimuth_ = azimuth;
     polar_param_definition.default_elevation_ = elevation;
     polar_param_definition.default_distance_ = distance;
@@ -301,7 +319,7 @@ class OarLayoutRendererTest : public ::testing::Test {
       DecodedUleb128 audio_element_id, int16_t first_azimuth,
       int8_t first_elevation, uint8_t first_distance, int16_t second_azimuth,
       int8_t second_elevation, uint8_t second_distance) {
-    DualPolarParamDefinition dual_polar_param_definition({});
+    DualPolarParamDefinition dual_polar_param_definition(PositionBaseArgs());
     dual_polar_param_definition.default_first_azimuth_ = first_azimuth;
     dual_polar_param_definition.default_first_elevation_ = first_elevation;
     dual_polar_param_definition.default_first_distance_ = first_distance;
@@ -317,7 +335,7 @@ class OarLayoutRendererTest : public ::testing::Test {
 
   void SetDefaultCart8PositionForAudioElement(DecodedUleb128 audio_element_id,
                                               int8_t x, int8_t y, int8_t z) {
-    Cart8ParamDefinition cart8_param_definition({});
+    Cart8ParamDefinition cart8_param_definition(PositionBaseArgs());
     cart8_param_definition.default_x_ = x;
     cart8_param_definition.default_y_ = y;
     cart8_param_definition.default_z_ = z;
@@ -330,7 +348,7 @@ class OarLayoutRendererTest : public ::testing::Test {
   void SetDefaultDualCart8PositionForAudioElement(
       DecodedUleb128 audio_element_id, int8_t first_x, int8_t first_y,
       int8_t first_z, int8_t second_x, int8_t second_y, int8_t second_z) {
-    DualCart8ParamDefinition dual_cart8_param_definition({});
+    DualCart8ParamDefinition dual_cart8_param_definition(PositionBaseArgs());
     dual_cart8_param_definition.default_first_x_ = first_x;
     dual_cart8_param_definition.default_first_y_ = first_y;
     dual_cart8_param_definition.default_first_z_ = first_z;
@@ -342,6 +360,32 @@ class OarLayoutRendererTest : public ::testing::Test {
     rendering_config.rendering_config_param_definitions.push_back(
         RenderingConfigParamDefinition::Create(dual_cart8_param_definition,
                                                {}));
+  }
+
+  absl::StatusOr<AnimatedParametersManager> CreateManagerForConfiguredParams()
+      const {
+    absl::flat_hash_map<DecodedUleb128, ParamDefinitionVariant> defs = {
+        {kElementMixGainParameterId,
+         CreateMixGainParamDefinition(kElementMixGainParameterId)},
+        {kOutputMixGainParameterId,
+         CreateMixGainParamDefinition(kOutputMixGainParameterId)},
+    };
+    for (const auto& [unused_id, config] : id_to_rendering_config_) {
+      for (const auto& param : config.rendering_config_param_definitions) {
+        std::visit([&](const auto& d) { defs.emplace(d.GetParameterId(), d); },
+                   param.param_definition);
+      }
+    }
+    return AnimatedParametersManager::Create(defs);
+  }
+
+  absl::Status RenderFrame(OarLayoutRenderer& renderer,
+                           const AnimatedParametersManager& manager,
+                           InternalTimestamp start_timestamp) {
+    return renderer.Render(id_to_labeled_frame_, id_to_parameter_block_,
+                           manager, start_timestamp,
+                           start_timestamp + kCommonNumSamplesPerFrame,
+                           rendered_samples_, valid_rendered_samples_);
   }
 
   std::unique_ptr<OarLayoutRenderer> CreateRenderer(
@@ -860,11 +904,13 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithSceneBasedAudioElement) {
 TEST_F(OarLayoutRendererTest, RenderSucceedsWithOneObjectBasedAudioElement) {
   CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/1);
   SetDefaultPolarPositionForAudioElement(kAudioElementId,
-                                         /*azimuth=*/200,
+                                         /*azimuth=*/120,
                                          /*elevation=*/-10,
                                          /*distance=*/50);
   auto renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(renderer, nullptr);
+  animated_parameters_manager_ = CreateManagerForConfiguredParams();
+  ASSERT_THAT(animated_parameters_manager_, IsOk());
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                *animated_parameters_manager_,
@@ -876,14 +922,16 @@ TEST_F(OarLayoutRendererTest, RenderSucceedsWithOneObjectBasedAudioElement) {
 TEST_F(OarLayoutRendererTest, RenderSucceedsWithTwoObjectBasedAudioElement) {
   CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/2);
   SetDefaultDualPolarPositionForAudioElement(kAudioElementId,
-                                             /*first_azimuth=*/200,
+                                             /*first_azimuth=*/120,
                                              /*first_elevation=*/-10,
                                              /*first_distance=*/50,
-                                             /*second_azimuth=*/-400,
+                                             /*second_azimuth=*/-120,
                                              /*second_elevation=*/20,
                                              /*second_distance=*/100);
   auto renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(renderer, nullptr);
+  animated_parameters_manager_ = CreateManagerForConfiguredParams();
+  ASSERT_THAT(animated_parameters_manager_, IsOk());
 
   EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                *animated_parameters_manager_,
@@ -900,12 +948,16 @@ TEST_F(OarLayoutRendererTest, RenderRendersSingleObjectWithDefaultPositions) {
                                          /*elevation=*/0, /*distance=*/127);
   auto polar_renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(polar_renderer, nullptr);
+  auto polar_manager = CreateManagerForConfiguredParams();
+  ASSERT_THAT(polar_manager, IsOk());
 
   id_to_rendering_config_.clear();
   SetDefaultCart8PositionForAudioElement(kAudioElementId, /*x=*/127, /*y=*/0,
                                          /*z=*/0);
   auto cart8_renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(cart8_renderer, nullptr);
+  auto cart8_manager = CreateManagerForConfiguredParams();
+  ASSERT_THAT(cart8_manager, IsOk());
 
   std::vector<std::vector<InternalSampleType>> polar_samples(
       kTwoChannelsForStereo);
@@ -914,18 +966,16 @@ TEST_F(OarLayoutRendererTest, RenderRendersSingleObjectWithDefaultPositions) {
       kTwoChannelsForStereo);
   std::vector<absl::Span<const InternalSampleType>> cart8_valid_samples;
 
-  ASSERT_THAT(
-      polar_renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
-                             *animated_parameters_manager_,
-                             /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
-                             polar_samples, polar_valid_samples),
-      IsOk());
-  ASSERT_THAT(
-      cart8_renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
-                             *animated_parameters_manager_,
-                             /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
-                             cart8_samples, cart8_valid_samples),
-      IsOk());
+  ASSERT_THAT(polar_renderer->Render(
+                  id_to_labeled_frame_, id_to_parameter_block_, *polar_manager,
+                  /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
+                  polar_samples, polar_valid_samples),
+              IsOk());
+  ASSERT_THAT(cart8_renderer->Render(
+                  id_to_labeled_frame_, id_to_parameter_block_, *cart8_manager,
+                  /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
+                  cart8_samples, cart8_valid_samples),
+              IsOk());
 
   constexpr size_t kLastSample = kCommonNumSamplesPerFrame - 1;
   EXPECT_GT(polar_valid_samples[0][kLastSample],
@@ -947,6 +997,8 @@ TEST_F(OarLayoutRendererTest,
                                              /*second_z=*/0);
   auto renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(renderer, nullptr);
+  animated_parameters_manager_ = CreateManagerForConfiguredParams();
+  ASSERT_THAT(animated_parameters_manager_, IsOk());
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                *animated_parameters_manager_,
@@ -1068,6 +1120,8 @@ TEST_F(OarLayoutRendererTest, RenderRendersObjectWithStepParameterBlock) {
           RenderingConfigParamDefinition::Create(polar_def, {}));
   auto renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(renderer, nullptr);
+  animated_parameters_manager_ = CreateManagerForConfiguredParams();
+  ASSERT_THAT(animated_parameters_manager_, IsOk());
   auto parameter_block = ParameterBlockObu::CreateMode0(ObuHeader(), polar_def);
   ASSERT_NE(parameter_block, nullptr);
   auto subblock_0 = PolarPositionData::Create(
@@ -1091,11 +1145,11 @@ TEST_F(OarLayoutRendererTest, RenderRendersObjectWithStepParameterBlock) {
       std::make_unique<PolarPositionData>(*subblock_0));
   parameter_block->subblocks_.push_back(
       std::make_unique<PolarPositionData>(*subblock_1));
-  parameter_blocks_.push_back(
-      ParameterBlockWithData{.obu = std::move(parameter_block),
-                             .start_timestamp = 0,
-                             .end_timestamp = kCommonNumSamplesPerFrame});
-  id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
+  ASSERT_THAT(animated_parameters_manager_->AddParameterBlock(
+                  {.obu = std::move(parameter_block),
+                   .start_timestamp = 0,
+                   .end_timestamp = kCommonNumSamplesPerFrame}),
+              IsOk());
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                *animated_parameters_manager_,
@@ -1121,6 +1175,8 @@ TEST_F(OarLayoutRendererTest,
           RenderingConfigParamDefinition::Create(cart8_def, {}));
   auto renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(renderer, nullptr);
+  animated_parameters_manager_ = CreateManagerForConfiguredParams();
+  ASSERT_THAT(animated_parameters_manager_, IsOk());
   auto parameter_block = ParameterBlockObu::CreateMode0(ObuHeader(), cart8_def);
   ASSERT_NE(parameter_block, nullptr);
   auto subblock = CartesianPositionData::Create(
@@ -1134,11 +1190,11 @@ TEST_F(OarLayoutRendererTest,
   parameter_block->subblocks_.clear();
   parameter_block->subblocks_.push_back(
       std::make_unique<CartesianPositionData>(*subblock));
-  parameter_blocks_.push_back(
-      ParameterBlockWithData{.obu = std::move(parameter_block),
-                             .start_timestamp = 0,
-                             .end_timestamp = kCommonNumSamplesPerFrame});
-  id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
+  ASSERT_THAT(animated_parameters_manager_->AddParameterBlock(
+                  {.obu = std::move(parameter_block),
+                   .start_timestamp = 0,
+                   .end_timestamp = kCommonNumSamplesPerFrame}),
+              IsOk());
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                *animated_parameters_manager_,
@@ -1166,6 +1222,8 @@ TEST_F(OarLayoutRendererTest,
           RenderingConfigParamDefinition::Create(dual_cart8_def, {}));
   auto renderer = CreateRenderer({kAudioElementId});
   ASSERT_NE(renderer, nullptr);
+  animated_parameters_manager_ = CreateManagerForConfiguredParams();
+  ASSERT_THAT(animated_parameters_manager_, IsOk());
   auto parameter_block =
       ParameterBlockObu::CreateMode0(ObuHeader(), dual_cart8_def);
   ASSERT_NE(parameter_block, nullptr);
@@ -1177,11 +1235,11 @@ TEST_F(OarLayoutRendererTest,
   parameter_block->subblocks_.clear();
   parameter_block->subblocks_.push_back(
       std::make_unique<CartesianPositionData>(*subblock));
-  parameter_blocks_.push_back(
-      ParameterBlockWithData{.obu = std::move(parameter_block),
-                             .start_timestamp = 0,
-                             .end_timestamp = kCommonNumSamplesPerFrame});
-  id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
+  ASSERT_THAT(animated_parameters_manager_->AddParameterBlock(
+                  {.obu = std::move(parameter_block),
+                   .start_timestamp = 0,
+                   .end_timestamp = kCommonNumSamplesPerFrame}),
+              IsOk());
 
   ASSERT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
                                *animated_parameters_manager_,
@@ -1192,30 +1250,6 @@ TEST_F(OarLayoutRendererTest,
   constexpr size_t kLastSample = kCommonNumSamplesPerFrame - 1;
   EXPECT_GT(valid_rendered_samples_[1][kLastSample],
             valid_rendered_samples_[0][kLastSample]);
-}
-
-TEST_F(OarLayoutRendererTest, RenderFailsWhenPositionParameterSubblockIsNull) {
-  CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/1);
-  const PolarParamDefinition polar_def(MakeOneSubblockParamDefinitionBaseArgs(
-      kPositionParameterId, kCommonSampleRate, kCommonNumSamplesPerFrame));
-  id_to_rendering_config_[kAudioElementId]
-      .rendering_config_param_definitions.push_back(
-          RenderingConfigParamDefinition::Create(polar_def, {}));
-  auto renderer = CreateRenderer({kAudioElementId});
-  ASSERT_NE(renderer, nullptr);
-  auto parameter_block = ParameterBlockObu::CreateMode0(ObuHeader(), polar_def);
-  ASSERT_NE(parameter_block, nullptr);
-  parameter_blocks_.push_back(
-      ParameterBlockWithData{.obu = std::move(parameter_block),
-                             .start_timestamp = 0,
-                             .end_timestamp = kCommonNumSamplesPerFrame});
-  id_to_parameter_block_[kPositionParameterId] = &parameter_blocks_.back();
-
-  EXPECT_THAT(renderer->Render(id_to_labeled_frame_, id_to_parameter_block_,
-                               *animated_parameters_manager_,
-                               /*start_timestamp=*/0, kCommonNumSamplesPerFrame,
-                               rendered_samples_, valid_rendered_samples_),
-              Not(IsOk()));
 }
 
 TEST_F(OarLayoutRendererTest, AppliesElementGainOffsetValueTypePerElement) {
@@ -1454,6 +1488,127 @@ TEST_F(OarLayoutRendererTest,
           /*start_timestamp=*/0, kCommonNumSamplesPerFrame, rendered_samples_,
           valid_rendered_samples_),
       StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderAppliesMultiFramePolarInterLinearPositionAndGapFallback) {
+  CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/1);
+  id_to_labeled_frame_[kAudioElementId].label_to_samples[kObjectChannel0] =
+      std::vector<InternalSampleType>(kCommonNumSamplesPerFrame, 1.0);
+  SetDefaultPolarPositionForAudioElement(kAudioElementId, /*azimuth=*/-30,
+                                         /*elevation=*/0, /*distance=*/127);
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  auto manager = CreateManagerForConfiguredParams();
+  ASSERT_THAT(manager, IsOk());
+  constexpr uint32_t kTwoFrameDuration = 2 * kCommonNumSamplesPerFrame;
+  constexpr size_t kLastSample = kCommonNumSamplesPerFrame - 1;
+  const auto polar_ramp = PolarPositionData::Create(
+      AnimationType::kInterLinear,
+      {.azimuth = AnimatedParameterData<int16_t>::MakeInterLinear(90),
+       .elevation = AnimatedParameterData<int8_t>::MakeInterLinear(0),
+       .distance = AnimatedParameterData<uint8_t>::MakeInterLinear(127)});
+  ASSERT_THAT(polar_ramp, IsOk());
+  const PolarParamDefinition polar_def(PositionBaseArgs());
+  ASSERT_THAT(AddMode1SingleSubblock(
+                  *manager, polar_def, /*start_timestamp=*/0, kTwoFrameDuration,
+                  std::make_unique<PolarPositionData>(*polar_ramp)),
+              IsOk());
+
+  ASSERT_THAT(RenderFrame(*renderer, *manager, /*start_timestamp=*/0), IsOk());
+  EXPECT_GT(valid_rendered_samples_[1][0], valid_rendered_samples_[0][0]);
+  manager->AdvanceTo(kCommonNumSamplesPerFrame);
+
+  ASSERT_THAT(RenderFrame(*renderer, *manager, kCommonNumSamplesPerFrame),
+              IsOk());
+  EXPECT_GT(valid_rendered_samples_[0][kLastSample],
+            valid_rendered_samples_[1][kLastSample]);
+  manager->AdvanceTo(kTwoFrameDuration);
+
+  ASSERT_THAT(RenderFrame(*renderer, *manager, kTwoFrameDuration), IsOk());
+  EXPECT_GT(valid_rendered_samples_[1][kLastSample],
+            valid_rendered_samples_[0][kLastSample]);
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderAppliesDualCartesianInterBezierPositionAcrossFrames) {
+  CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/2);
+  id_to_labeled_frame_[kAudioElementId].label_to_samples[kObjectChannel1] =
+      std::vector<InternalSampleType>(kCommonNumSamplesPerFrame, 1.0);
+  DualCart16ParamDefinition dual_cart16_def(PositionBaseArgs());
+  dual_cart16_def.default_first_x_ = -32767;
+  dual_cart16_def.default_second_x_ = -32767;
+  id_to_rendering_config_[kAudioElementId]
+      .rendering_config_param_definitions.push_back(
+          RenderingConfigParamDefinition::Create(dual_cart16_def, {}));
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  auto manager = CreateManagerForConfiguredParams();
+  ASSERT_THAT(manager, IsOk());
+  constexpr uint32_t kTwoFrameDuration = 2 * kCommonNumSamplesPerFrame;
+  constexpr size_t kLastSample = kCommonNumSamplesPerFrame - 1;
+
+  ASSERT_THAT(RenderFrame(*renderer, *manager, /*start_timestamp=*/0), IsOk());
+  EXPECT_GT(valid_rendered_samples_[0][kLastSample],
+            valid_rendered_samples_[1][kLastSample]);
+  manager->AdvanceTo(kCommonNumSamplesPerFrame);
+  const auto make_bezier = [](int16_t x) {
+    const auto zero =
+        AnimatedParameterData<int16_t>::MakeInterBezier(0, 0, 128);
+    return CartesianPosition{
+        .x = AnimatedParameterData<int16_t>::MakeInterBezier(x, x, 128),
+        .y = zero,
+        .z = zero,
+    };
+  };
+  const auto dual_bezier = CartesianPositionData::CreateDual(
+      AnimationType::kInterBezier, CartesianBitDepth::k16Bit,
+      make_bezier(-32767), make_bezier(32767));
+  ASSERT_THAT(dual_bezier, IsOk());
+  ASSERT_THAT(AddMode1SingleSubblock(
+                  *manager, dual_cart16_def, kCommonNumSamplesPerFrame,
+                  kTwoFrameDuration,
+                  std::make_unique<CartesianPositionData>(*dual_bezier)),
+              IsOk());
+
+  ASSERT_THAT(RenderFrame(*renderer, *manager, kCommonNumSamplesPerFrame),
+              IsOk());
+  EXPECT_GT(valid_rendered_samples_[0][0], valid_rendered_samples_[1][0]);
+  manager->AdvanceTo(kTwoFrameDuration);
+
+  ASSERT_THAT(RenderFrame(*renderer, *manager, kTwoFrameDuration), IsOk());
+  EXPECT_GT(valid_rendered_samples_[1][kLastSample],
+            valid_rendered_samples_[0][kLastSample]);
+}
+
+TEST_F(
+    OarLayoutRendererTest,
+    RenderReturnsUnimplementedWhenPositionParameterRateMismatchesSampleRate) {
+  CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/1);
+  const PolarParamDefinition polar_def(PositionBaseArgs(kCommonSampleRate / 2));
+  id_to_rendering_config_[kAudioElementId]
+      .rendering_config_param_definitions.push_back(
+          RenderingConfigParamDefinition::Create(polar_def, {}));
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  auto manager = CreateManagerForConfiguredParams();
+  ASSERT_THAT(manager, IsOk());
+
+  EXPECT_THAT(RenderFrame(*renderer, *manager, /*start_timestamp=*/0),
+              StatusIs(absl::StatusCode::kUnimplemented));
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderReturnsNotFoundWhenPositionParameterIdIsUnregistered) {
+  CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/1);
+  SetDefaultPolarPositionForAudioElement(kAudioElementId, /*azimuth=*/0,
+                                         /*elevation=*/0, /*distance=*/127);
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+
+  EXPECT_THAT(RenderFrame(*renderer, *animated_parameters_manager_,
+                          /*start_timestamp=*/0),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 }  // namespace
