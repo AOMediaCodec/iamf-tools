@@ -96,6 +96,42 @@ cc_test(
 )
 
 cc_test(
+    name = "animated_parameters_manager_test",
+    size = "small",
+    srcs = ["animated_parameters_manager_test.cc"],
+    deps = [
+        "//iamf/cli:animated_parameters_manager",
+        "//iamf/cli:mix_gain_state_tracker",
+        "//iamf/cli:position_state_tracker",
+        "//iamf/cli:resolved_position_data",
+        "//iamf/common:q_format_or_floating_point",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:obu_header",
+        "//iamf/obu:parameter_block",
+        "//iamf/obu:parameter_data",
+        "//iamf/obu:polar_position_data",
+        "//iamf/obu:types",
+        "//iamf/obu/param_definitions:cart16_param_definition",
+        "//iamf/obu/param_definitions:cart8_param_definition",
+        "//iamf/obu/param_definitions:demixing_param_definition",
+        "//iamf/obu/param_definitions:dual_cart16_param_definition",
+        "//iamf/obu/param_definitions:dual_cart8_param_definition",
+        "//iamf/obu/param_definitions:dual_polar_param_definition",
+        "//iamf/obu/param_definitions:extended_param_definition",
+        "//iamf/obu/param_definitions:mix_gain_param_definition",
+        "//iamf/obu/param_definitions:momentary_loudness_param_definition",
+        "//iamf/obu/param_definitions:param_definition_base",
+        "//iamf/obu/param_definitions:polar_param_definition",
+        "//iamf/obu/param_definitions:recon_gain_param_definition",
+        "//iamf/obu/param_definitions:subblock_schedule",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "audio_frame_decoder_benchmark",
     srcs = ["audio_frame_decoder_benchmark.cc"],
     deps = [

@@ -56,16 +56,32 @@ cc_library(
 
 cc_library(
     name = "animated_parameters_manager",
+    srcs = ["animated_parameters_manager.cc"],
     hdrs = ["animated_parameters_manager.h"],
     deps = [
         ":mix_gain_state_tracker",
         ":parameter_block_with_data",
         ":position_state_tracker",
+        "//iamf/common/utils:validation_utils",
+        "//iamf/obu:parameter_block",
         "//iamf/obu:types",
+        "//iamf/obu/param_definitions:cart16_param_definition",
+        "//iamf/obu/param_definitions:cart8_param_definition",
+        "//iamf/obu/param_definitions:demixing_param_definition",
+        "//iamf/obu/param_definitions:dual_cart16_param_definition",
+        "//iamf/obu/param_definitions:dual_cart8_param_definition",
+        "//iamf/obu/param_definitions:dual_polar_param_definition",
+        "//iamf/obu/param_definitions:extended_param_definition",
+        "//iamf/obu/param_definitions:mix_gain_param_definition",
+        "//iamf/obu/param_definitions:momentary_loudness_param_definition",
         "//iamf/obu/param_definitions:param_definition_variant",
+        "//iamf/obu/param_definitions:polar_param_definition",
+        "//iamf/obu/param_definitions:recon_gain_param_definition",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
     ],
 )
 
