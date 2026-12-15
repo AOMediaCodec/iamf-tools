@@ -1051,6 +1051,7 @@ cc_library(
         "//iamf/obu:mix_presentation",
         "//iamf/obu:parameter_block",
         "//iamf/obu:types",
+        "//iamf/obu/param_definitions:param_definition_base",
         "//iamf/obu/param_definitions:param_definition_variant",
         "@abseil-cpp//absl/base:nullability",
         "@abseil-cpp//absl/container:flat_hash_map",

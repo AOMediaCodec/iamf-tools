@@ -49,6 +49,7 @@
 #include "iamf/cli/wav_reader.h"
 #include "iamf/cli/wav_writer.h"
 #include "iamf/common/q_format_or_floating_point.h"
+#include "iamf/obu/animated_parameter_data.h"
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/loudness_info.h"
 #include "iamf/obu/mix_gain_parameter_data.h"
@@ -826,6 +827,82 @@ TEST_F(FinalizerTest, PushTemporalUnitRoutesAnimatedBlocksAndAdvancesCutoff) {
   std::unique_ptr<ParameterBlockObu> valid_obu = make_mix_gain_obu();
   ASSERT_NE(valid_obu, nullptr);
   EXPECT_THAT(push_block(std::move(valid_obu), kNumSamplesPerFrame), IsOk());
+}
+
+TEST_F(FinalizerTest, PushTemporalUnitHandlesMultiFrameAnimatedMixGainBlock) {
+  constexpr int16_t kMinus6DbQ7_8 = -1536;
+  constexpr uint32_t kTwoFrameDuration = 2 * kNumSamplesPerFrame;
+  PrepareObusForLabelToSamples(
+      {{kL2, std::vector<InternalSampleType>(kNumSamplesPerFrame, 1.0)},
+       {kR2, std::vector<InternalSampleType>(kNumSamplesPerFrame, 1.0)}});
+  RenderingMixPresentationFinalizer finalizer = CreateFinalizerExpectOk();
+  const absl::StatusOr<SubblockSchedule> schedule =
+      SubblockSchedule::CreateWithConstantSubblockDuration(kTwoFrameDuration,
+                                                           kTwoFrameDuration);
+  ASSERT_THAT(schedule, IsOk());
+  const MixGainParamDefinition& mix_gain_def =
+      obus_to_finalize_.front().sub_mixes_[0].output_mix_gain;
+  std::unique_ptr<ParameterBlockObu> obu =
+      ParameterBlockObu::CreateMode1(ObuHeader{}, mix_gain_def, *schedule);
+  ASSERT_NE(obu, nullptr);
+  obu->subblocks_[0] =
+      std::make_unique<MixGainParameterData>(MixGainParameterData::Make(
+          AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8)));
+  std::list<ParameterBlockWithData> blocks;
+  blocks.push_back({std::move(obu), /*start_timestamp=*/0, kTwoFrameDuration});
+
+#ifndef IAMF_TOOLS_DISABLE_ROAR
+  // The test fixture shares one mix gain parameter ID for both element and
+  // output mix gain (-6 dB + -6 dB = -12 dB).
+  constexpr double kLinearMinus12Db = 0.251189;
+  auto push_and_expect_gain =
+      [&](InternalTimestamp start, InternalTimestamp end,
+          const std::list<ParameterBlockWithData>& frame_blocks,
+          double expected) {
+        ASSERT_THAT(finalizer.PushTemporalUnit(ordered_labeled_frames_[0],
+                                               start, end, frame_blocks),
+                    IsOk());
+        EXPECT_THAT(
+            finalizer.GetPostProcessedSamplesAsSpan(
+                kMixPresentationId, kFirstSubmixIndex, kFirstLayoutIndex),
+            IsOkAndHolds(::testing::AllOf(
+                ::testing::SizeIs(2),
+                ::testing::Each(::testing::AllOf(
+                    ::testing::SizeIs(kNumSamplesPerFrame),
+                    ::testing::Each(::testing::DoubleNear(expected, 1e-4)))))));
+      };
+
+  push_and_expect_gain(0, kNumSamplesPerFrame, blocks, kLinearMinus12Db);
+  push_and_expect_gain(kNumSamplesPerFrame, kTwoFrameDuration, {},
+                       kLinearMinus12Db);
+  push_and_expect_gain(kTwoFrameDuration, 3 * kNumSamplesPerFrame, {}, 1.0);
+#else
+  EXPECT_THAT(finalizer.PushTemporalUnit(ordered_labeled_frames_[0], 0,
+                                         kNumSamplesPerFrame, blocks),
+              StatusIs(absl::StatusCode::kUnimplemented));
+#endif
+}
+
+TEST_F(FinalizerTest,
+       PushTemporalUnitRejectsParameterBlockWithInvalidEndTimestamp) {
+  PrepareObusForLabelToSamples({{kL2, {0.0}}, {kR2, {0.0}}});
+  RenderingMixPresentationFinalizer finalizer = CreateFinalizerExpectOk();
+  const absl::StatusOr<SubblockSchedule> schedule =
+      SubblockSchedule::CreateWithConstantSubblockDuration(kNumSamplesPerFrame,
+                                                           kNumSamplesPerFrame);
+  ASSERT_THAT(schedule, IsOk());
+  const MixGainParamDefinition unregistered_mix_gain_def(
+      {.parameter_id = 777, .parameter_rate = kSampleRate});
+  std::unique_ptr<ParameterBlockObu> obu = ParameterBlockObu::CreateMode1(
+      ObuHeader{}, unregistered_mix_gain_def, *schedule);
+  ASSERT_NE(obu, nullptr);
+  std::list<ParameterBlockWithData> blocks;
+  blocks.push_back({std::move(obu), /*start_timestamp=*/0,
+                    /*end_timestamp=*/0});
+
+  EXPECT_THAT(finalizer.PushTemporalUnit(ordered_labeled_frames_[0], 0,
+                                         kNumSamplesPerFrame, blocks),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST_F(FinalizerTest, FullIterativeRenderingSucceedsWithValidInput) {

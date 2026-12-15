@@ -1106,6 +1106,19 @@ TEST_F(OarLayoutRendererTest, RenderFailsWithMultipleSubblocksInDemixingInfo) {
               Not(IsOk()));
 }
 
+TEST_F(OarLayoutRendererTest,
+       RenderReturnsInvalidArgumentWhenDemixingBlockEndTimestampMismatches) {
+  CreateScalableAudioElement(kAudioElementId);
+  AddDemixingInfoForAudioElement(kDemixingInfoParameterId, kAudioElementId);
+  auto renderer = CreateRenderer({kAudioElementId});
+  ASSERT_NE(renderer, nullptr);
+  parameter_blocks_.back().end_timestamp = 2 * kCommonNumSamplesPerFrame;
+
+  EXPECT_THAT(RenderFrame(*renderer, *animated_parameters_manager_,
+                          /*start_timestamp=*/0),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 TEST_F(OarLayoutRendererTest, RenderRendersObjectWithStepParameterBlock) {
   CreateObjectBasedAudioElement(kAudioElementId, /*num_objects=*/1);
   id_to_labeled_frame_[kAudioElementId].label_to_samples[kObjectChannel0] =

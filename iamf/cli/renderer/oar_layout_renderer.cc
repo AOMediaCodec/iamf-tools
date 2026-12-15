@@ -376,7 +376,8 @@ absl::Status MaybeUpdateDownMixModeForOar(
         id_to_parameter_block,
     const absl::flat_hash_map<DecodedUleb128, DemixingParamDefinition>&
         audio_element_id_to_demixing_param_definitions,
-    const int num_samples_per_frame, OarWrapper& oar) {
+    const int num_samples_per_frame, InternalTimestamp end_timestamp,
+    OarWrapper& oar) {
   const auto demixing_iter =
       audio_element_id_to_demixing_param_definitions.find(audio_element_id);
   if (demixing_iter == audio_element_id_to_demixing_param_definitions.end()) {
@@ -392,6 +393,12 @@ absl::Status MaybeUpdateDownMixModeForOar(
     // element; the default will be used, and it is OK to skip.
     return absl::OkStatus();
   }
+
+  // TODO(b/597370025): Revisit once `TemporalUnitProcessor` populates
+  // `ParametersManager` with decoded demixing parameter blocks.
+  ABSL_RETURN_IF_ERROR(
+      ValidateEqual(parameter_block_iter->second->end_timestamp, end_timestamp,
+                    "demixing parameter block end timestamp"));
 
   // Now we have the parameter block containing demixing info; iterate through
   // all subblocks.
@@ -649,10 +656,10 @@ absl::Status OarLayoutRenderer::PerElementOperation(
       start_timestamp, end_timestamp));
 
   // Update the down-mix mode if necessary.
-  RETURN_IF_NOT_OK(MaybeUpdateDownMixModeForOar(
+  ABSL_RETURN_IF_ERROR(MaybeUpdateDownMixModeForOar(
       audio_element_id_uint32, id_to_parameter_block,
       audio_element_id_to_demixing_param_definitions_,
-      common_num_samples_per_frame_, *oar_));
+      common_num_samples_per_frame_, end_timestamp, *oar_));
 
   // Update object positions if necessary.
   ABSL_RETURN_IF_ERROR(MaybeUpdateObjectPositionsForOar(
