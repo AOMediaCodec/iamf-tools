@@ -159,7 +159,8 @@ std::string FormatText(const iamf_tools::ProbeReport& r) {
         absl::StrAppend(
             &out,
             " channels=", static_cast<int>(amb.mono->output_channel_count),
-            " substreams=", static_cast<int>(amb.mono->substream_count));
+            " substreams=", static_cast<int>(amb.mono->substream_count),
+            " mapping=[", absl::StrJoin(amb.mono->channel_mapping, ","), "]");
       } else if (amb.projection.has_value()) {
         absl::StrAppend(
             &out, " channels=",
