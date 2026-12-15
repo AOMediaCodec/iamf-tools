@@ -798,6 +798,39 @@ TEST(Probe, TemporalUnitScanTracksMultipleSubstreams) {
   EXPECT_EQ(s.audio_frames_by_substream[1].frame_count, 1u);
 }
 
+// Without temporal delimiters, the scan learns that a temporal unit has ended
+// only at the next unit's first audio frame, after that unit's parameter
+// blocks. The index entry still starts at the parameter blocks, so a reader
+// that seeks to the entry reads them.
+TEST(Probe, TemporalUnitScanIndexesUnitsFromTheirLeadingParameterBlocks) {
+  const auto mix_gain_def =
+      MakeMixGainParamDefinitionMode1(kParameterId, kParameterRate);
+  auto block = MakeMixGainBlock(mix_gain_def, /*duration=*/8,
+                                AnimatedParameterData<int16_t>::MakeStep(256));
+  const auto block_bytes = SerializeObusExpectOk({block.get()});
+
+  size_t descriptor_size = 0;
+  // `SerializeMinimalIaSequence` ends with the audio frame of the first unit.
+  auto data = SerializeMinimalIaSequence(&descriptor_size);
+  const size_t second_unit_offset = data.size() - descriptor_size;
+  data.insert(data.end(), block_bytes.begin(), block_bytes.end());
+  AppendAudioFrame(kSubstreamId, &data);
+  const size_t third_unit_offset = data.size() - descriptor_size;
+  data.insert(data.end(), block_bytes.begin(), block_bytes.end());
+  AppendAudioFrame(kSubstreamId, &data);
+
+  ProbeOptions options;
+  options.scan_mode = ScanMode::kScanFull;
+  const auto report = Probe(absl::MakeConstSpan(data), options);
+  ASSERT_THAT(report, IsOk());
+  ASSERT_TRUE(report->temporal_unit_scan.has_value());
+  const auto& units = report->temporal_unit_scan->temporal_units;
+  ASSERT_EQ(units.size(), 3u);
+  EXPECT_EQ(units[0].byte_offset_from_scan_start, 0u);
+  EXPECT_EQ(units[1].byte_offset_from_scan_start, second_unit_offset);
+  EXPECT_EQ(units[2].byte_offset_from_scan_start, third_unit_offset);
+}
+
 TEST(Probe, TemporalUnitScanCancelledByCallback) {
   size_t descriptor_size = 0;
   auto data = SerializeMinimalIaSequence(&descriptor_size);
