@@ -13,7 +13,7 @@ module(
 # Placed before `rules_cc`, to ensure it takes precedence.
 bazel_dep(name = "apple_support", version = "2.8.3")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
-bazel_dep(name = "rules_cc", version = "0.2.22")
+bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "rules_license", version = "1.0.0")
 bazel_dep(name = "abseil-cpp", version = "20260817.0")
 bazel_dep(name = "protobuf", version = "36.0.bcr.1")
@@ -43,6 +43,24 @@ bazel_dep(name = "rules_android_ndk", version = "0.1.3")
 
 android_ndk_repository_extension = use_extension("@rules_android_ndk//:extension.bzl", "android_ndk_repository_extension")
 use_repo(android_ndk_repository_extension, "androidndk")
+
+# Rust toolchains for building `aom-roar`, including Android cross-compilation targets.
+bazel_dep(name = "rules_rust", version = "0.69.0")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    extra_target_triples = [
+        "aarch64-linux-android",
+        "armv7-linux-androideabi",
+        "i686-linux-android",
+        "x86_64-linux-android",
+    ],
+    versions = ["1.92.0"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
 
 # Some modules are not yet available in the bazel central registry. We use git_repository for all of
 # them, and provide custom BUILD files for projects that are not bazel-native.
