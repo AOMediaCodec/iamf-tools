@@ -78,10 +78,10 @@ git_repository(
     remote = "https://github.com/google/loudness_ebur128.git",
 )
 
-bazel_dep(name = "aom-roar", version = "1.1.0")
+bazel_dep(name = "aom-roar", version = "1.2.0")
 git_override(
     module_name = "aom-roar",
-    commit = "8b56061100d6f31731400166ecf0d5d1c606b10f",
+    commit = "e34c9e9ec7713f9ab0ba5b8c25479f265d036e24",
     remote = "https://github.com/AOMediaCodec/roar",
 )
 
