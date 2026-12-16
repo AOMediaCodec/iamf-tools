@@ -147,6 +147,7 @@ cc_library(
         "//iamf/obu:codec_config",
         "//iamf/obu:parameter_data",
         "//iamf/obu:types",
+        "//iamf/obu/decoder_config:opus_decoder_config",
         "@abseil-cpp//absl/algorithm:container",
         "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/base:nullability",

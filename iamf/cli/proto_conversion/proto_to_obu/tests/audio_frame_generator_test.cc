@@ -1378,6 +1378,47 @@ TEST(GetEncoderDelay, ReturnsMaxDelayAmongMultipleAudioElements) {
   EXPECT_NE(audio_frame_generator->GetEncoderDelay(), 0);
 }
 
+TEST(GetEncoderDelay, UsesOpusCodecConfigPreSkipWhenLargerThanLookahead) {
+  CodecConfigsById codec_config_obus;
+  AddOpusCodecConfigWithIdAndPreSkip(kCodecConfigId, kApplicationAudioPreSkip,
+                                     codec_config_obus);
+  AudioElementsById audio_elements;
+  AddScalableAudioElementWithSubstreamIds(
+      IamfInputLayout::kStereo, kFirstAudioElementId, kCodecConfigId,
+      {kFirstSubstreamId}, codec_config_obus, audio_elements);
+  auto downmixer_manager = DownmixerManager::MakeForPassthrough(audio_elements);
+  ASSERT_THAT(downmixer_manager, NotNull());
+  const absl::flat_hash_map<uint32_t, ParamDefinitionVariant> param_definitions;
+  auto global_timing_module =
+      GlobalTimingModule::Create(audio_elements, param_definitions);
+  ASSERT_THAT(global_timing_module, NotNull());
+  auto parameters_manager = ParametersManager::Create(audio_elements);
+  ASSERT_THAT(parameters_manager, IsOkAndHolds(NotNull()));
+  iamf_tools_cli_proto::UserMetadata user_metadata;
+  *user_metadata.add_codec_config_metadata() =
+      CodecConfigObuMetadataBuilder::GetOpusCodecConfigObuMetadata(
+          kCodecConfigId, /*num_samples_per_frame=*/960);
+  user_metadata.mutable_codec_config_metadata(0)
+      ->mutable_codec_config()
+      ->mutable_decoder_config_opus()
+      ->mutable_opus_encoder_metadata()
+      ->set_application(iamf_tools_cli_proto::APPLICATION_RESTRICTED_LOWDELAY);
+  AddStereoAudioElementAndAudioFrameMetadata(
+      user_metadata, kFirstAudioElementId, kFirstSubstreamId);
+  user_metadata.mutable_audio_frame_metadata(0)
+      ->set_samples_to_trim_at_start_includes_codec_delay(false);
+
+  auto audio_frame_generator = CreateAudioFrameGeneratorFromMetadata(
+      user_metadata.audio_frame_metadata(),
+      user_metadata.codec_config_metadata(), audio_elements,
+      std::move(downmixer_manager), **parameters_manager,
+      *global_timing_module);
+
+  ASSERT_THAT(audio_frame_generator, IsOkAndHolds(NotNull()));
+  EXPECT_EQ((*audio_frame_generator)->GetEncoderDelay(),
+            kApplicationAudioPreSkip);
+}
+
 TEST(AudioFrameGenerator, MultipleCallsToAddSamplesSucceed) {
   iamf_tools_cli_proto::UserMetadata user_metadata = {};
   ConfigureOneStereoSubstreamLittleEndian(user_metadata);

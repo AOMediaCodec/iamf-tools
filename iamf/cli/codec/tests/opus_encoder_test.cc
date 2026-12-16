@@ -40,7 +40,6 @@ constexpr bool kValidateCodecDelay = true;
 constexpr bool kDontValidateCodecDelay = false;
 constexpr uint16_t kIncorrectPreSkip = 999;
 constexpr DecodedUleb128 kCodecConfigId = 57;
-constexpr int kOneChannel = 1;
 
 TEST(Initialize, SucceedsWithDefaultSettings) {
   CodecConfigsById codec_config_obus;
@@ -219,6 +218,35 @@ TEST_F(OpusEncoderTest, IgnoresPreSkipWhenValidateCodecDelayIsFalse) {
 
 TEST_F(OpusEncoderTest, ChecksPreSkipWhenValidateCodecDelayIsTrue) {
   opus_decoder_config_.pre_skip_ = kIncorrectPreSkip;
+  ConstructEncoder();
+
+  EXPECT_THAT(encoder_->Initialize(kValidateCodecDelay), Not(IsOk()));
+}
+
+TEST_F(OpusEncoderTest, RestrictedLowdelayAcceptsPreSkipEqualToLookahead) {
+  opus_encoder_settings_.libopus_application_mode =
+      OPUS_APPLICATION_RESTRICTED_LOWDELAY;
+  opus_decoder_config_.pre_skip_ = 120;
+  ConstructEncoder();
+
+  ASSERT_THAT(encoder_->Initialize(kValidateCodecDelay), IsOk());
+  EXPECT_EQ(encoder_->GetNumberOfSamplesToDelayAtStart(), 120);
+}
+
+TEST_F(OpusEncoderTest, RestrictedLowdelayAcceptsPreSkipLargerThanLookahead) {
+  opus_encoder_settings_.libopus_application_mode =
+      OPUS_APPLICATION_RESTRICTED_LOWDELAY;
+  opus_decoder_config_.pre_skip_ = 312;
+  ConstructEncoder();
+
+  ASSERT_THAT(encoder_->Initialize(kValidateCodecDelay), IsOk());
+  EXPECT_EQ(encoder_->GetNumberOfSamplesToDelayAtStart(), 120);
+}
+
+TEST_F(OpusEncoderTest, RestrictedLowdelayRejectsPreSkipSmallerThanLookahead) {
+  opus_encoder_settings_.libopus_application_mode =
+      OPUS_APPLICATION_RESTRICTED_LOWDELAY;
+  opus_decoder_config_.pre_skip_ = 119;
   ConstructEncoder();
 
   EXPECT_THAT(encoder_->Initialize(kValidateCodecDelay), Not(IsOk()));

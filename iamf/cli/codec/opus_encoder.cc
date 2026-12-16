@@ -132,6 +132,20 @@ absl::Status OpusEncoder::SetNumberOfSamplesToDelayAtStart(
   // `lookahead`.
   required_samples_to_delay_at_start_ = static_cast<uint32_t>(lookahead);
   if (validate_codec_delay) {
+    if (settings_.libopus_application_mode ==
+        OPUS_APPLICATION_RESTRICTED_LOWDELAY) {
+      // `OPUS_APPLICATION_RESTRICTED_LOWDELAY` has a shorter lookahead (120
+      // samples at 48 kHz) than `OPUS_APPLICATION_AUDIO` (312 samples). Allow
+      // a larger `pre_skip` so low-delay substreams can align with
+      // `OPUS_APPLICATION_AUDIO` substreams sharing a `CodecConfigObu`;
+      // `AudioFrameGenerator` pads the difference with leading zeros.
+      if (decoder_config_.pre_skip_ < required_samples_to_delay_at_start_) {
+        return absl::InvalidArgumentError(absl::StrCat(
+            "Invalid Opus `pre_skip`. Expected ", decoder_config_.pre_skip_,
+            " >= ", required_samples_to_delay_at_start_, "."));
+      }
+      return absl::OkStatus();
+    }
     RETURN_IF_NOT_OK(
         ValidateEqual(static_cast<uint32_t>(decoder_config_.pre_skip_),
                       required_samples_to_delay_at_start_, "Opus `pre_skip`"));

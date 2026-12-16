@@ -22,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -51,6 +52,7 @@
 #include "iamf/obu/audio_element.h"
 #include "iamf/obu/audio_frame.h"
 #include "iamf/obu/codec_config.h"
+#include "iamf/obu/decoder_config/opus_decoder_config.h"
 #include "iamf/obu/demixing_info_parameter_data.h"
 #include "iamf/obu/recon_gain_info_parameter_data.h"
 #include "iamf/obu/types.h"
@@ -529,12 +531,16 @@ absl::Status ValidateAndApplyUserTrimming(
   return absl::OkStatus();
 }
 
-// Returns the global maximum codec delay among all encoders, or an error if any
-// encoder pointer is null. IAMF requires that all substreams have the same
-// number of samples trimmed at the start.
+// Returns the global maximum codec delay among all encoders and active Opus
+// `pre_skip` values, or an error if any encoder pointer is null. IAMF requires
+// that all substreams have the same number of samples trimmed at the start.
 absl::StatusOr<uint32_t> GetMaxCodecDelay(
     const absl::flat_hash_map<uint32_t, std::unique_ptr<EncoderBase>>&
-        substream_id_to_encoder) {
+        substream_id_to_encoder,
+    const DescriptorObus::AudioElementsById& audio_elements,
+    const absl::flat_hash_map<DecodedUleb128,
+                              absl::flat_hash_set<ChannelLabel::Label>>&
+        audio_element_id_to_labels) {
   uint32_t max_codec_delay = 0;
   for (const auto& [substream_id, encoder] : substream_id_to_encoder) {
     if (encoder == nullptr) {
@@ -543,6 +549,22 @@ absl::StatusOr<uint32_t> GetMaxCodecDelay(
     }
     max_codec_delay =
         std::max(max_codec_delay, encoder->GetNumberOfSamplesToDelayAtStart());
+  }
+  for (const auto& [audio_element_id, unused_labels] :
+       audio_element_id_to_labels) {
+    const auto audio_elements_iter = audio_elements.find(audio_element_id);
+    if (audio_elements_iter == audio_elements.end() ||
+        audio_elements_iter->second.codec_config == nullptr) {
+      continue;
+    }
+    if (const auto* opus_decoder_config = std::get_if<OpusDecoderConfig>(
+            &audio_elements_iter->second.codec_config->GetCodecConfig()
+                 .decoder_config);
+        opus_decoder_config != nullptr) {
+      max_codec_delay =
+          std::max(max_codec_delay,
+                   static_cast<uint32_t>(opus_decoder_config->pre_skip_));
+    }
   }
   return max_codec_delay;
 }
@@ -581,7 +603,8 @@ AudioFrameGenerator::Create(
         audio_element_id_to_labels,
     const TrimmingConfig& trimming_config) {
   ABSL_CHECK_NE(downmixer_manager, nullptr);
-  const auto max_codec_delay = GetMaxCodecDelay(substream_id_to_encoder);
+  const auto max_codec_delay = GetMaxCodecDelay(
+      substream_id_to_encoder, audio_elements, audio_element_id_to_labels);
   if (!max_codec_delay.ok()) {
     return max_codec_delay.status();
   }
