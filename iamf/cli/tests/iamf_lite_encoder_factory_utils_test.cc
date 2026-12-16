@@ -330,6 +330,27 @@ TEST(CreateSubstreamEncoders, ReturnsInvalidArgumentForUnsupportedCodecId) {
   EXPECT_THAT(encoders, StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
+TEST(CreateSubstreamEncoders, UsesRestrictedLowdelayForSceneBasedOpusElement) {
+  const auto codec_config_obu =
+      CreateOpusCodecConfigObu(kCodecConfigId, kNumSamplesPerFrame);
+  ASSERT_THAT(codec_config_obu, IsOk());
+  std::list<DownMixer> down_mixers;
+  const auto audio_element = CreateAudioElementWithData(
+      AudioElementType::kAmbisonicSphericalOrder1, kAudioElementId,
+      *codec_config_obu, down_mixers);
+  ASSERT_THAT(audio_element, IsOk());
+
+  const auto encoders =
+      CreateSubstreamEncoders(*audio_element, *codec_config_obu);
+
+  ASSERT_THAT(encoders, IsOk());
+  ASSERT_FALSE(encoders->empty());
+  for (const auto& [substream_id, encoder] : *encoders) {
+    ASSERT_NE(encoder, nullptr);
+    EXPECT_EQ(encoder->GetNumberOfSamplesToDelayAtStart(), 120);
+  }
+}
+
 TEST(CreateMixPresentationObu,
      CreatesStereoMixPresentationReferencingAudioElement) {
   const auto codec_config_obu = CreatePcmCodecConfigObu(

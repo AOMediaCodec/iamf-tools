@@ -1854,5 +1854,62 @@ TEST(
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
+TEST(AudioFrameGenerator, SceneBasedOpusUsesCodecConfigPreSkipForStartTrim) {
+  // Scene-based Opus uses `OPUS_APPLICATION_RESTRICTED_LOWDELAY` (120-sample
+  // lookahead), while the Opus `CodecConfigObu` advertises `pre_skip` = 312.
+  // Verify `AudioFrameGenerator` still aligns start trim to `pre_skip`.
+  iamf_tools_cli_proto::UserMetadata user_metadata;
+  *user_metadata.add_codec_config_metadata() =
+      CodecConfigObuMetadataBuilder::GetOpusCodecConfigObuMetadata(
+          kCodecConfigId, /*num_samples_per_frame=*/960);
+  AudioElementMetadataBuilder builder;
+  ASSERT_THAT(builder.PopulateAudioElementMetadata(
+                  kFirstAudioElementId, kCodecConfigId,
+                  IamfInputLayout::kAmbisonicsOrder1,
+                  *user_metadata.add_audio_element_metadata()),
+              IsOk());
+  auto* audio_frame_metadata = user_metadata.add_audio_frame_metadata();
+  ASSERT_TRUE(google::protobuf::TextFormat::ParseFromString(
+      R"pb(
+        wav_filename: ""
+        samples_to_trim_at_start_includes_codec_delay: false
+        samples_to_trim_at_end_includes_padding: false
+        channel_metadatas:
+        [ { channel_id: 0, channel_label: CHANNEL_LABEL_A_0 }
+          , { channel_id: 1, channel_label: CHANNEL_LABEL_A_1 }
+          , { channel_id: 2, channel_label: CHANNEL_LABEL_A_2 }
+          , { channel_id: 3, channel_label: CHANNEL_LABEL_A_3 }]
+      )pb",
+      audio_frame_metadata));
+  audio_frame_metadata->set_audio_element_id(kFirstAudioElementId);
+  CodecConfigsById codec_config_obus;
+  AudioElementsById audio_elements;
+  const absl::flat_hash_map<uint32_t, ParamDefinitionVariant> param_definitions;
+  std::unique_ptr<GlobalTimingModule> global_timing_module;
+  std::unique_ptr<ParametersManager> parameters_manager;
+  std::unique_ptr<AudioFrameGenerator> audio_frame_generator;
+  InitializeAudioFrameGenerator(
+      user_metadata, param_definitions, codec_config_obus, audio_elements,
+      global_timing_module, parameters_manager, audio_frame_generator);
+  const std::vector<InternalSampleType> frame(960, 0.0);
+  const absl::flat_hash_map<ChannelLabel::Label,
+                            std::vector<absl::Span<const InternalSampleType>>>
+      label_to_frames = {{ChannelLabel::kA0, {frame}},
+                         {ChannelLabel::kA1, {frame}},
+                         {ChannelLabel::kA2, {frame}},
+                         {ChannelLabel::kA3, {frame}}};
+
+  AddAllSamplesAndFinalizesExpectOk(kFirstAudioElementId, label_to_frames,
+                                    *audio_frame_generator);
+  std::list<AudioFrameWithData> output_audio_frames;
+  FlushAudioFrameGeneratorExpectOk(*audio_frame_generator, output_audio_frames);
+
+  EXPECT_EQ(audio_frame_generator->GetEncoderDelay(), kApplicationAudioPreSkip);
+  ASSERT_FALSE(output_audio_frames.empty());
+  EXPECT_EQ(
+      output_audio_frames.front().obu.header_.num_samples_to_trim_at_start,
+      kApplicationAudioPreSkip);
+}
+
 }  // namespace
 }  // namespace iamf_tools

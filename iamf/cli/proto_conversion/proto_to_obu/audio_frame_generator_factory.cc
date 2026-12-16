@@ -20,6 +20,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/absl_check.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "iamf/cli/audio_element_with_data.h"
@@ -36,6 +37,7 @@
 #include "iamf/cli/proto_conversion/channel_label_utils.h"
 #include "iamf/cli/proto_conversion/codec_config_utils.h"
 #include "iamf/common/utils/macros.h"
+#include "iamf/obu/audio_element.h"
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/substream_channel_count.h"
 #include "iamf/obu/types.h"
@@ -64,7 +66,8 @@ absl::Status InitializeEncoder(
     const iamf_tools_cli_proto::CodecConfig& codec_config_metadata,
     const CodecConfigObu& codec_config, SubstreamChannelCount channel_count,
     std::unique_ptr<EncoderBase>& encoder, bool validate_codec_delay,
-    int substream_id = 0) {
+    int substream_id,
+    [[maybe_unused]] AudioElementObu::AudioElementType audio_element_type) {
   switch (codec_config.GetCodecConfig().GetCodecId()) {
     using enum CodecConfig::CodecId;
     case kCodecIdLpcm:
@@ -74,7 +77,7 @@ absl::Status InitializeEncoder(
     case kCodecIdOpus: {
       auto opus_encoder_settings = CreateOpusEncoderSettings(
           codec_config_metadata.decoder_config_opus().opus_encoder_metadata(),
-          channel_count, substream_id);
+          channel_count, substream_id, audio_element_type);
       if (!opus_encoder_settings.ok()) {
         return opus_encoder_settings.status();
       }
@@ -137,10 +140,10 @@ absl::Status GetEncodingDataAndInitializeEncoders(
           codec_config_obu.GetCodecConfigId()));
     }
 
-    RETURN_IF_NOT_OK(InitializeEncoder(codec_config_metadata_iter->second,
-                                       codec_config_obu, *channel_count,
-                                       substream_id_to_encoder[substream_id],
-                                       kValidateCodecDelay, substream_id));
+    ABSL_RETURN_IF_ERROR(InitializeEncoder(
+        codec_config_metadata_iter->second, codec_config_obu, *channel_count,
+        substream_id_to_encoder[substream_id], kValidateCodecDelay,
+        substream_id, audio_element_with_data.obu.GetAudioElementType()));
   }
 
   return absl::OkStatus();
@@ -255,7 +258,8 @@ absl::StatusOr<uint32_t> GetNumberOfSamplesToDelayAtStart(
   RETURN_IF_NOT_OK(
       InitializeEncoder(codec_config_metadata, codec_config,
                         /*channel_count=*/SubstreamChannelCount::MakeSingular(),
-                        encoder, kDontValidateCodecDelay));
+                        encoder, kDontValidateCodecDelay, /*substream_id=*/0,
+                        AudioElementObu::kAudioElementChannelBased));
   if (encoder == nullptr) {
     return absl::InvalidArgumentError("Failed to initialize encoder");
   }

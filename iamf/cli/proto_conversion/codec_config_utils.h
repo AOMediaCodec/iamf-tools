@@ -15,6 +15,7 @@
 
 #include "absl/status/statusor.h"
 #include "iamf/cli/proto/codec_config.pb.h"
+#include "iamf/obu/audio_element.h"
 #include "iamf/obu/substream_channel_count.h"
 #include "iamf/obu/types.h"
 
@@ -32,11 +33,13 @@ namespace iamf_tools {
  * \param opus_encoder_metadata  Input protocol buffer.
  * \param channel_count Number of substream channels.
  * \param substream_id Substream ID.
+ * \param audio_element_type Type of Audio Element being encoded.
  * \return `OpusEncoder::Settings` on success. A specific status on failure.
  */
 absl::StatusOr<OpusEncoder::Settings> CreateOpusEncoderSettings(
     const iamf_tools_cli_proto::OpusEncoderMetadata& opus_encoder_metadata,
-    SubstreamChannelCount channel_count, DecodedUleb128 substream_id);
+    SubstreamChannelCount channel_count, DecodedUleb128 substream_id,
+    AudioElementObu::AudioElementType audio_element_type);
 #endif
 
 }  // namespace iamf_tools

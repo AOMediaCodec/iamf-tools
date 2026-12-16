@@ -19,6 +19,7 @@
 #include "iamf/cli/proto/codec_config.pb.h"
 #include "iamf/common/utils/macros.h"
 #include "iamf/common/utils/validation_utils.h"
+#include "iamf/obu/audio_element.h"
 #include "iamf/obu/substream_channel_count.h"
 #include "iamf/obu/types.h"
 
@@ -90,7 +91,8 @@ absl::StatusOr<int32_t> GetSanitizedBitrate(
 
 absl::StatusOr<OpusEncoder::Settings> CreateOpusEncoderSettings(
     const iamf_tools_cli_proto::OpusEncoderMetadata& opus_encoder_metadata,
-    SubstreamChannelCount channel_count, DecodedUleb128 substream_id) {
+    SubstreamChannelCount channel_count, DecodedUleb128 substream_id,
+    AudioElementObu::AudioElementType audio_element_type) {
   int application;
   switch (opus_encoder_metadata.application()) {
     using enum iamf_tools_cli_proto::OpusApplicationFlag;
@@ -114,10 +116,18 @@ absl::StatusOr<OpusEncoder::Settings> CreateOpusEncoderSettings(
     return bitrate.status();
   }
 
+  // Force CELT-only encoding for Ambisonics so substreams cannot switch into
+  // SILK/Hybrid with mismatched filter banks and phase responses across
+  // channels.
+  if (audio_element_type == AudioElementObu::kAudioElementSceneBased) {
+    application = OPUS_APPLICATION_RESTRICTED_LOWDELAY;
+  }
+
   return OpusEncoder::Settings{
       .use_float_api = opus_encoder_metadata.use_float_api(),
       .libopus_application_mode = application,
-      .target_substream_bitrate = *bitrate};
+      .target_substream_bitrate = *bitrate,
+  };
 }
 #endif
 

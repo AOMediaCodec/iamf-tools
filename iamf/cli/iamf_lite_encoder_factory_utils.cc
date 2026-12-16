@@ -341,7 +341,11 @@ CreateSubstreamEncoders(const AudioElementWithData& audio_element,
         encoder = std::make_unique<OpusEncoder>(
             OpusEncoder::Settings{
                 .use_float_api = true,
-                .libopus_application_mode = OPUS_APPLICATION_AUDIO,
+                .libopus_application_mode =
+                    audio_element.obu.GetAudioElementType() ==
+                            AudioElementObu::kAudioElementSceneBased
+                        ? OPUS_APPLICATION_RESTRICTED_LOWDELAY
+                        : OPUS_APPLICATION_AUDIO,
                 .target_substream_bitrate =
                     static_cast<int32_t>(kOpusTargetBitratePerChannel *
                                          channel_count->num_channels()),

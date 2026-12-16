@@ -19,6 +19,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "iamf/cli/proto/codec_config.pb.h"
+#include "iamf/obu/audio_element.h"
 #include "iamf/obu/substream_channel_count.h"
 #include "iamf/obu/types.h"
 #include "include/opus_defines.h"
@@ -34,6 +35,8 @@ using iamf_tools_cli_proto::OpusEncoderMetadata;
 const auto kOneChannel = SubstreamChannelCount::MakeSingular();
 const auto kTwoChannels = SubstreamChannelCount::MakeCoupled();
 constexpr DecodedUleb128 kSubstreamId = 99;
+constexpr AudioElementObu::AudioElementType kChannelBased =
+    AudioElementObu::kAudioElementChannelBased;
 
 OpusEncoderMetadata CreateOpusEncoderMetadata() {
   OpusEncoderMetadata opus_encoder_metadata;
@@ -48,7 +51,7 @@ TEST(CreateOpusEncoderSettings, SetsUseFloatApi) {
   opus_encoder_metadata.set_use_float_api(false);
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_FALSE(settings->use_float_api);
@@ -60,7 +63,7 @@ TEST(CreateOpusEncoderSettings, SetsApplicationMode) {
       iamf_tools_cli_proto::APPLICATION_RESTRICTED_LOWDELAY);
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->libopus_application_mode,
@@ -73,7 +76,7 @@ TEST(CreateOpusEncoderSettings, ReturnsErrorForInvalidApplicationMode) {
       iamf_tools_cli_proto::APPLICATION_INVALID);
 
   EXPECT_THAT(CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                        kSubstreamId),
+                                        kSubstreamId, kChannelBased),
               Not(IsOk()));
 }
 
@@ -82,7 +85,7 @@ TEST(CreateOpusEncoderSettings, SetsTargetBitratePerChannelForOneChannel) {
   opus_encoder_metadata.set_target_bitrate_per_channel(96000);
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, 96000);
@@ -93,7 +96,7 @@ TEST(CreateOpusEncoderSettings, SetsSentinelBitrateForOneChannel) {
   opus_encoder_metadata.set_target_bitrate_per_channel(OPUS_AUTO);
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, OPUS_AUTO);
@@ -106,7 +109,7 @@ TEST(CreateOpusEncoderSettings,
   opus_encoder_metadata.set_target_bitrate_per_channel(96000);
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, 192000);
@@ -121,7 +124,7 @@ TEST(CreateOpusEncoderSettings,
   opus_encoder_metadata.set_coupling_rate_adjustment(0.75);
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, 144000);
@@ -132,7 +135,7 @@ TEST(CreateOpusEncoderSettings, SetsSentinelBitrateForTwoChannels) {
   opus_encoder_metadata.set_target_bitrate_per_channel(OPUS_BITRATE_MAX);
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, OPUS_BITRATE_MAX);
@@ -147,7 +150,7 @@ TEST(CreateOpusEncoderSettings, CouplingRateAdjustmentIsIgnoredForOneChannel) {
   // singular streams. The coupling rate adjustment is ignored for singular
   // streams.
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, 96000);
@@ -162,7 +165,7 @@ TEST(CreateOpusEncoderSettings, MayOverrideBitrateForOneChannelSubstreamId) {
       {kSubstreamId, 24000});
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, 24000);
@@ -175,7 +178,7 @@ TEST(CreateOpusEncoderSettings, SetsOverrideToSentinelBitrate) {
       {kSubstreamId, OPUS_AUTO});
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, OPUS_AUTO);
@@ -190,7 +193,7 @@ TEST(CreateOpusEncoderSettings, MayOverrideBitrateForTwoChannelSubstream) {
       {kSubstreamId, 24000});
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   EXPECT_EQ(settings->target_substream_bitrate, 24000);
@@ -204,7 +207,7 @@ TEST(CreateOpusEncoderSettings, IgnoresBitrateOverrideForDifferentSubstreamId) {
       {kOtherSubstreamId, 24000});
 
   auto settings = CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                            kSubstreamId);
+                                            kSubstreamId, kChannelBased);
 
   ASSERT_THAT(settings, IsOk());
   // The override for the other substream should be ignored.
@@ -218,7 +221,7 @@ TEST(CreateOpusEncoderSettings,
       std::numeric_limits<int32_t>::max());
 
   EXPECT_THAT(CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                        kSubstreamId),
+                                        kSubstreamId, kChannelBased),
               Not(IsOk()));
 }
 
@@ -230,7 +233,7 @@ TEST(CreateOpusEncoderSettings,
       std::numeric_limits<int32_t>::max());
 
   EXPECT_THAT(CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                        kSubstreamId),
+                                        kSubstreamId, kChannelBased),
               Not(IsOk()));
 }
 
@@ -241,7 +244,7 @@ TEST(CreateOpusEncoderSettings,
       {kSubstreamId, std::numeric_limits<int32_t>::max()});
 
   EXPECT_THAT(CreateOpusEncoderSettings(opus_encoder_metadata, kOneChannel,
-                                        kSubstreamId),
+                                        kSubstreamId, kChannelBased),
               Not(IsOk()));
 }
 
@@ -252,7 +255,7 @@ TEST(CreateOpusEncoderSettings,
       std::numeric_limits<float>::infinity());
 
   EXPECT_THAT(CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                        kSubstreamId),
+                                        kSubstreamId, kChannelBased),
               Not(IsOk()));
 }
 
@@ -262,7 +265,7 @@ TEST(CreateOpusEncoderSettings,
   opus_encoder_metadata.set_coupling_rate_adjustment(std::nan(""));
 
   EXPECT_THAT(CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                        kSubstreamId),
+                                        kSubstreamId, kChannelBased),
               Not(IsOk()));
 }
 
@@ -273,8 +276,33 @@ TEST(CreateOpusEncoderSettings,
       std::numeric_limits<int32_t>::max());
 
   EXPECT_THAT(CreateOpusEncoderSettings(opus_encoder_metadata, kTwoChannels,
-                                        kSubstreamId),
+                                        kSubstreamId, kChannelBased),
               Not(IsOk()));
+}
+
+TEST(CreateOpusEncoderSettings,
+     SetsRestrictedLowdelayForSceneBasedAudioElement) {
+  const auto opus_encoder_metadata = CreateOpusEncoderMetadata();
+
+  const auto settings = CreateOpusEncoderSettings(
+      opus_encoder_metadata, kOneChannel, kSubstreamId,
+      AudioElementObu::kAudioElementSceneBased);
+
+  ASSERT_THAT(settings, IsOk());
+  EXPECT_EQ(settings->libopus_application_mode,
+            OPUS_APPLICATION_RESTRICTED_LOWDELAY);
+}
+
+TEST(CreateOpusEncoderSettings,
+     KeepsRequestedApplicationForObjectBasedAudioElement) {
+  const auto opus_encoder_metadata = CreateOpusEncoderMetadata();
+
+  const auto settings = CreateOpusEncoderSettings(
+      opus_encoder_metadata, kOneChannel, kSubstreamId,
+      AudioElementObu::kAudioElementObjectBased);
+
+  ASSERT_THAT(settings, IsOk());
+  EXPECT_EQ(settings->libopus_application_mode, OPUS_APPLICATION_VOIP);
 }
 
 }  // namespace
