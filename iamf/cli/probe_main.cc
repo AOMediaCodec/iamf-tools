@@ -302,9 +302,9 @@ std::vector<uint8_t> ReadHead(const std::string& path) {
 constexpr char kUsage[] =
     "Probes descriptor OBUs of an IAMF file and prints a summary without "
     "decoding any audio.\n\n"
+    "  probe_main <input.iamf>\n"
     "  probe_main --input_filename=<input.iamf>\n"
-    "  ... | probe_main --input_filename=-          (read the stream from "
-    "stdin)\n\n"
+    "  ... | probe_main -          (read the stream from stdin)\n\n"
     "Use --format=json|text to choose the output format, or "
     "--scan=counts|full to also walk temporal units (per-substream totals "
     "and duration; \"full\" adds parameter-block contents and a per-TU "
@@ -314,17 +314,33 @@ constexpr char kUsage[] =
 
 int main(int argc, char** argv) {
   absl::SetProgramUsageMessage(kUsage);
-  absl::ParseCommandLine(argc, argv);
+  const std::vector<char*> positional_args = absl::ParseCommandLine(argc, argv);
   absl::InitializeLog();
   // Suppress the OBU classes' verbose info-level prints; users only want the
   // probe output.
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kWarning);
 
+  // The input is `--input_filename` or the one positional argument.
+  // `positional_args[0]` is the program name.
   std::string input_filename = absl::GetFlag(FLAGS_input_filename);
+  if (positional_args.size() > 2) {
+    std::fputs("error: expected at most one positional input file\n", stderr);
+    return EXIT_FAILURE;
+  }
+  if (positional_args.size() == 2) {
+    if (!input_filename.empty()) {
+      std::fputs(
+          "error: pass the input as either --input_filename or a positional "
+          "argument, not both\n",
+          stderr);
+      return EXIT_FAILURE;
+    }
+    input_filename = positional_args[1];
+  }
   if (input_filename.empty()) {
     std::fputs(
         "error: no input; pass a filename (or - for stdin), e.g. "
-        "probe_main --input_filename=input.iamf\n",
+        "probe_main input.iamf\n",
         stderr);
     return EXIT_FAILURE;
   }
