@@ -896,6 +896,32 @@ cc_test(
 )
 
 cc_test(
+    name = "probe_round_trip_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["probe_round_trip_test.cc"],
+    data = [
+        "//iamf/cli/testdata:input_wav_files",
+        "//iamf/cli/testdata:test_vectors",
+    ],
+    shard_count = 32,
+    deps = [
+        ":cli_test_utils",
+        "//iamf/cli:encoder_main_lib",
+        "//iamf/cli:probe",
+        "//iamf/cli:probe_verify",
+        "//iamf/cli/proto:encoder_control_metadata_cc_proto",
+        "//iamf/cli/proto:output_audio_format_cc_proto",
+        "//iamf/cli/proto:test_vector_metadata_cc_proto",
+        "//iamf/cli/proto:user_metadata_cc_proto",
+        "//iamf/cli/tests/portable:get_test_path",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "probe_test",
     srcs = ["probe_test.cc"],
     deps = [
@@ -931,6 +957,26 @@ cc_test(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "probe_verify_test",
+    srcs = ["probe_verify_test.cc"],
+    data = ["//iamf/cli/testdata:test_vectors"],
+    deps = [
+        ":cli_test_utils",
+        "//iamf/cli:probe",
+        "//iamf/cli:probe_verify",
+        "//iamf/cli/proto:user_metadata_cc_proto",
+        "//iamf/cli/tests/portable:get_test_path",
+        "//iamf/obu:animated_parameter_data",
+        "//iamf/obu:parameter_data",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 

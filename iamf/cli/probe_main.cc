@@ -10,15 +10,18 @@
  * www.aomedia.org/license/patent.
  */
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <ios>
 #include <iostream>
 #include <iterator>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -28,6 +31,7 @@
 #include "absl/flags/usage.h"
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -35,9 +39,15 @@
 #include "absl/types/span.h"
 #include "iamf/cli/probe.h"
 #include "iamf/cli/probe_json.h"
+#include "iamf/cli/probe_verify.h"
+#include "iamf/cli/proto/user_metadata.pb.h"
+#include "src/google/protobuf/text_format.h"
 
 ABSL_FLAG(std::string, input_filename, "", "Filename of the input IAMF file.");
 ABSL_FLAG(std::string, format, "text", "Output format: json | text.");
+ABSL_FLAG(std::string, verify, "",
+          "Path to a reference UserMetadata textproto. Compares the probed "
+          "file to it instead of printing a report.");
 ABSL_FLAG(std::string, scan, "",
           "Temporal-unit scan mode: counts | full. \"counts\" accumulates "
           "OBU counts, per-substream totals, and duration only; much faster "
@@ -149,7 +159,8 @@ std::string FormatText(const iamf_tools::ProbeReport& r) {
         absl::StrAppend(
             &out,
             " channels=", static_cast<int>(amb.mono->output_channel_count),
-            " substreams=", static_cast<int>(amb.mono->substream_count));
+            " substreams=", static_cast<int>(amb.mono->substream_count),
+            " mapping=[", absl::StrJoin(amb.mono->channel_mapping, ","), "]");
       } else if (amb.projection.has_value()) {
         absl::StrAppend(
             &out, " channels=",
@@ -264,6 +275,49 @@ std::string FormatText(const iamf_tools::ProbeReport& r) {
   return out;
 }
 
+// ---------- Verify mode ----------
+
+// Reads the reference `UserMetadata` and prints how `report` differs from it.
+// Returns the number of mismatches, or an error if the reference cannot be
+// read or converted.
+absl::StatusOr<size_t> Verify(const std::string& textproto_path,
+                              const iamf_tools::ProbeReport& report) {
+  std::ifstream in(textproto_path);
+  if (!in) {
+    return absl::NotFoundError(
+        absl::StrCat("unable to open reference textproto: ", textproto_path,
+                     ": ", std::strerror(errno)));
+  }
+  std::stringstream buf;
+  buf << in.rdbuf();
+  if (in.bad()) {
+    return absl::DataLossError(
+        absl::StrCat("read of reference textproto failed: ", textproto_path,
+                     ": ", std::strerror(errno)));
+  }
+  iamf_tools_cli_proto::UserMetadata reference;
+  if (!google::protobuf::TextFormat::ParseFromString(buf.str(), &reference)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("failed to parse textproto: ", textproto_path));
+  }
+  const auto mismatches = iamf_tools::VerifyProbeReport(reference, report);
+  if (!mismatches.ok()) {
+    return mismatches.status();
+  }
+  if (mismatches->empty()) {
+    std::fputs("OK: probe matches reference textproto (0 mismatches).\n",
+               stdout);
+    return 0;
+  }
+  std::fprintf(stdout, "FAIL: %zu mismatch(es):\n", mismatches->size());
+  for (const auto& mismatch : *mismatches) {
+    std::fprintf(stdout, "  - %s: expected=%s actual=%s\n",
+                 mismatch.field.c_str(), mismatch.expected.c_str(),
+                 mismatch.actual.c_str());
+  }
+  return mismatches->size();
+}
+
 // Returns a usage hint for input the probe rejected, based on its leading
 // bytes, or an empty string when no common mistake is recognized.
 std::string SniffHint(absl::Span<const uint8_t> head) {
@@ -308,7 +362,8 @@ constexpr char kUsage[] =
     "Use --format=json|text to choose the output format, or "
     "--scan=counts|full to also walk temporal units (per-substream totals "
     "and duration; \"full\" adds parameter-block contents and a per-TU "
-    "index). See docs/iamf_probe_main.md.";
+    "index). Use --verify=<reference.textproto> to compare the file to the "
+    "UserMetadata it was encoded from. See docs/iamf_probe_main.md.";
 
 }  // namespace
 
@@ -389,6 +444,17 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
   const auto& report = *report_or;
+
+  const std::string verify_path = absl::GetFlag(FLAGS_verify);
+  if (!verify_path.empty()) {
+    const auto num_mismatches = Verify(verify_path, report);
+    if (!num_mismatches.ok()) {
+      std::fprintf(stderr, "error: %s\n",
+                   std::string(num_mismatches.status().message()).c_str());
+      return EXIT_FAILURE;
+    }
+    return *num_mismatches == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
 
   const std::string format = absl::GetFlag(FLAGS_format);
   std::string out;
