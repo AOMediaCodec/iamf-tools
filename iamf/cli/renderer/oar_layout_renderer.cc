@@ -53,7 +53,6 @@
 #include "iamf/obu/audio_element.h"
 #include "iamf/obu/cartesian_position_data.h"
 #include "iamf/obu/demixing_info_parameter_data.h"
-#include "iamf/obu/mix_gain_parameter_data.h"
 #include "iamf/obu/mix_presentation.h"
 #include "iamf/obu/param_definitions/cart16_param_definition.h"
 #include "iamf/obu/param_definitions/cart8_param_definition.h"
@@ -669,11 +668,7 @@ absl::Status OarLayoutRenderer::PerElementOperation(
   return absl::OkStatus();
 }
 
-// `id_to_parameter_block` is unused here; kept in the base signature until
-// `DefaultLayoutRenderer` no longer uses it.
 absl::Status OarLayoutRenderer::FinalizeOperation(
-    const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-    /*id_to_parameter_block*/,
     const AnimatedParametersManager& animated_parameters_manager,
     InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
     std::vector<std::vector<InternalSampleType>>& rendered_samples,

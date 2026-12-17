@@ -42,9 +42,7 @@
 #include "iamf/cli/proto/codec_config.pb.h"
 #include "iamf/cli/proto/output_audio_format.pb.h"
 #include "iamf/cli/proto_conversion/output_audio_format_utils.h"
-#include "iamf/cli/proto_conversion/proto_to_obu/codec_config_generator.h"
 #include "iamf/cli/tests/cli_test_utils.h"
-#include "iamf/cli/user_metadata_builder/codec_config_obu_metadata_builder.h"
 #include "iamf/cli/user_metadata_builder/iamf_input_layout.h"
 #include "iamf/cli/wav_reader.h"
 #include "iamf/cli/wav_writer.h"
@@ -62,6 +60,11 @@
 #include "iamf/obu/rendering_config.h"
 #include "iamf/obu/types.h"
 #include "src/google/protobuf/repeated_ptr_field.h"
+#ifndef IAMF_TOOLS_DISABLE_ROAR
+#include "iamf/obu/audio_element.h"
+#include "iamf/obu/demixing_info_parameter_data.h"
+#include "iamf/obu/param_definitions/demixing_param_definition.h"
+#endif
 
 namespace iamf_tools {
 namespace {
@@ -904,6 +907,36 @@ TEST_F(FinalizerTest,
                                          kNumSamplesPerFrame, blocks),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
+
+#ifndef IAMF_TOOLS_DISABLE_ROAR
+TEST_F(FinalizerTest, PushTemporalUnitForwardsDemixingBlockToRenderer) {
+  PrepareObusForLabelToSamples({{kL2, {0.0}}, {kR2, {0.0}}});
+  const auto schedule = SubblockSchedule::CreateWithConstantSubblockDuration(
+      kNumSamplesPerFrame, kNumSamplesPerFrame);
+  ASSERT_THAT(schedule, IsOk());
+  const DemixingParamDefinition demixing_def(
+      {.parameter_id = 1234,
+       .parameter_rate = kCommonParameterRate,
+       .schedule = *schedule});
+  audio_elements_.at(kAudioElementId)
+      .obu.audio_element_params_.push_back(AudioElementParam{demixing_def});
+  auto push_demixing = [&](InternalTimestamp end_timestamp) {
+    auto obu = ParameterBlockObu::CreateMode0(ObuHeader{}, demixing_def);
+    EXPECT_NE(obu, nullptr);
+    if (obu != nullptr) {
+      obu->subblocks_[0] = std::make_unique<DemixingInfoParameterData>();
+    }
+    std::list<ParameterBlockWithData> blocks;
+    blocks.push_back({std::move(obu), /*start_timestamp=*/0, end_timestamp});
+    return CreateFinalizerExpectOk().PushTemporalUnit(
+        ordered_labeled_frames_[0], 0, kNumSamplesPerFrame, blocks);
+  };
+
+  EXPECT_THAT(push_demixing(kNumSamplesPerFrame), IsOk());
+  EXPECT_THAT(push_demixing(2 * kNumSamplesPerFrame),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+#endif
 
 TEST_F(FinalizerTest, FullIterativeRenderingSucceedsWithValidInput) {
   PrepareObusForLabelToSamples({{kL2, {0}}, {kR2, {2}}});

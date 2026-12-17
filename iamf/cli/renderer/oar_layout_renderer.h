@@ -153,7 +153,6 @@ class OarLayoutRenderer : public LayoutRendererBase {
 
   /*!\brief Finalizes rendering operation after processing elements.
    *
-   * \param id_to_parameter_block Map from parameter ID to parameter block.
    * \param animated_parameters_manager Manager providing animated mix gain and
    *        position segments.
    * \param start_timestamp Inclusive start timestamp of temporal unit.
@@ -165,8 +164,6 @@ class OarLayoutRenderer : public LayoutRendererBase {
    *         failure.
    */
   absl::Status FinalizeOperation(
-      const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-          id_to_parameter_block,
       const AnimatedParametersManager& animated_parameters_manager,
       InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
       std::vector<std::vector<InternalSampleType>>& rendered_samples,

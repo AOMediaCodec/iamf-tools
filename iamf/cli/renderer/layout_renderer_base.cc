@@ -96,8 +96,8 @@ absl::Status LayoutRendererBase::Render(
         end_timestamp));
   }
 
-  return FinalizeOperation(id_to_parameter_block, animated_parameters_manager,
-                           start_timestamp, end_timestamp, rendered_samples,
+  return FinalizeOperation(animated_parameters_manager, start_timestamp,
+                           end_timestamp, rendered_samples,
                            valid_rendered_samples);
 }
 

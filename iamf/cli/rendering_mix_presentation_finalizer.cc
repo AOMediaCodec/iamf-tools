@@ -49,9 +49,7 @@
 #include "iamf/obu/codec_config.h"
 #include "iamf/obu/loudness_info.h"
 #include "iamf/obu/mix_presentation.h"
-#ifdef IAMF_TOOLS_DISABLE_ROAR
 #include "iamf/obu/param_definitions/param_definition_base.h"
-#endif
 #include "iamf/obu/param_definitions/param_definition_variant.h"
 #include "iamf/obu/parameter_block.h"
 #include "iamf/obu/types.h"
@@ -532,21 +530,11 @@ absl::Status RenderingMixPresentationFinalizer::PushTemporalUnit(
     ABSL_RETURN_IF_ERROR(Validate(
         parameter_block.start_timestamp, std::less<InternalTimestamp>(),
         parameter_block.end_timestamp, "parameter block start_timestamp < "));
-#ifdef IAMF_TOOLS_DISABLE_ROAR
-    // TODO(b/548576746): Remove once `DefaultLayoutRenderer` is wired to
-    // `AnimatedParametersManager`.
-    if (animated_parameters_manager_.Contains(
-            parameter_block.obu->parameter_id_) &&
-        parameter_block.obu->GetParamDefinitionType() ==
-            ParamDefinition::kParameterDefinitionMixGain &&
-        parameter_block.end_timestamp != end_timestamp) {
-      return absl::UnimplementedError(
-          "DefaultLayoutRenderer does not support non-frame-aligned mix "
-          "gain parameter blocks.");
+    if (parameter_block.obu->GetParamDefinitionType() ==
+        ParamDefinition::kParameterDefinitionDemixing) {
+      id_to_parameter_block[parameter_block.obu->parameter_id_] =
+          &parameter_block;
     }
-#endif
-    id_to_parameter_block[parameter_block.obu->parameter_id_] =
-        &parameter_block;
   }
   for (const auto& parameter_block : parameter_blocks) {
     if (animated_parameters_manager_.Contains(

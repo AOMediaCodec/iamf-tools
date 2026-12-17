@@ -123,7 +123,6 @@ class LayoutRendererBase {
 
   /*!\brief Hook called to finalize rendering after loop over elements.
    *
-   * \param id_to_parameter_block Map from parameter ID to parameter block.
    * \param animated_parameters_manager Manager providing animated mix gain and
    *        position segments.
    * \param start_timestamp Inclusive start timestamp of temporal unit.
@@ -134,8 +133,6 @@ class LayoutRendererBase {
    * \return `absl::OkStatus()` on success, or specific status on failure.
    */
   virtual absl::Status FinalizeOperation(
-      const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-          id_to_parameter_block,
       const AnimatedParametersManager& animated_parameters_manager,
       InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
       std::vector<std::vector<InternalSampleType>>& rendered_samples,

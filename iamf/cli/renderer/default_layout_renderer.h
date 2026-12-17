@@ -25,6 +25,7 @@
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/demixing_manager.h"
 #include "iamf/cli/labeled_frame.h"
+#include "iamf/cli/mix_gain_state_tracker.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/cli/renderer/audio_element_renderer_base.h"
 #include "iamf/cli/renderer/layout_renderer_base.h"
@@ -133,7 +134,6 @@ class DefaultLayoutRenderer : public LayoutRendererBase {
 
   /*!\brief Finalizes rendering operation after processing elements.
    *
-   * \param id_to_parameter_block Map from parameter ID to parameter block.
    * \param animated_parameters_manager Manager providing animated mix gain and
    *        position segments.
    * \param start_timestamp Inclusive start timestamp of temporal unit.
@@ -144,18 +144,51 @@ class DefaultLayoutRenderer : public LayoutRendererBase {
    * \return `absl::OkStatus()` on success, or specific status on failure.
    */
   absl::Status FinalizeOperation(
-      const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>&
-          id_to_parameter_block,
       const AnimatedParametersManager& animated_parameters_manager,
       InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
       std::vector<std::vector<InternalSampleType>>& rendered_samples,
       std::vector<absl::Span<const InternalSampleType>>& valid_rendered_samples)
       override;
 
+  /*!\brief Populates `linear_mix_gain_per_tick_` over `[start_timestamp,
+   * end_timestamp)`.
+   *
+   * \param animated_parameters_manager Manager providing animated mix gain
+   *        segments.
+   * \param mix_gain Mix gain parameter definition to query.
+   * \param start_timestamp Inclusive start timestamp of temporal unit.
+   * \param end_timestamp Exclusive end timestamp of temporal unit.
+   * \return `absl::OkStatus()` on success, or specific status on failure.
+   */
+  absl::Status PopulateLinearMixGainsPerTick(
+      const AnimatedParametersManager& animated_parameters_manager,
+      const MixGainParamDefinition& mix_gain, InternalTimestamp start_timestamp,
+      InternalTimestamp end_timestamp);
+
+  /*!\brief Queries and applies mix gain over `[start_timestamp,
+   * end_timestamp)`.
+   *
+   * \param animated_parameters_manager Manager providing animated mix gain
+   *        segments.
+   * \param mix_gain Mix gain parameter definition to query.
+   * \param linear_gain_offset Multiplicative linear gain offset applied to
+   * every tick.
+   * \param start_timestamp Inclusive start timestamp of temporal unit.
+   * \param end_timestamp Exclusive end timestamp of temporal unit.
+   * \param rendered_samples Rendered channel samples modified in place.
+   * \return `absl::OkStatus()` on success, or specific status on failure.
+   */
+  absl::Status GetAndApplyMixGain(
+      const AnimatedParametersManager& animated_parameters_manager,
+      const MixGainParamDefinition& mix_gain, float linear_gain_offset,
+      InternalTimestamp start_timestamp, InternalTimestamp end_timestamp,
+      std::vector<std::vector<InternalSampleType>>& rendered_samples);
+
   std::vector<std::unique_ptr<AudioElementRendererBase>> renderers_;
   std::vector<std::vector<std::vector<InternalSampleType>>>
       rendered_audio_elements_;
   std::vector<float> linear_mix_gain_per_tick_;
+  std::vector<MixGainStateTracker::MixGainSegment> mix_gain_segments_;
 };
 
 }  // namespace iamf_tools

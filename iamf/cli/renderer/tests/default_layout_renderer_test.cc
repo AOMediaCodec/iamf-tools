@@ -54,6 +54,7 @@ namespace iamf_tools {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 using enum ChannelLabel::Label;
 using ::testing::_;
 using ::testing::AllOf;
@@ -77,11 +78,39 @@ constexpr int16_t kPlus6DbQ7_8 = 1536;
 constexpr double kLinearMinus6Db = 0.501187;
 constexpr double kLinearMinus12Db = 0.251189;
 constexpr double kGainTolerance = 1e-4;
+
+auto AllSamplesNear(double expected) {
+  return Each(AllOf(SizeIs(kNumSamplesPerFrame),
+                    Each(DoubleNear(expected, kGainTolerance))));
+}
+
 MixGainParamDefinition GetDefaultMixGainParamDefinition() {
   return MixGainParamDefinition({
       .parameter_id = kParameterId,
       .parameter_rate = kSampleRate,
   });
+}
+
+void AddMixGainBlock(
+    AnimatedParametersManager& manager, DecodedUleb128 parameter_id,
+    InternalTimestamp start_timestamp,
+    absl::Span<const DecodedUleb128> subblock_durations,
+    absl::Span<const AnimatedParameterData<int16_t>> subblocks) {
+  ASSERT_EQ(subblock_durations.size(), subblocks.size());
+  const MixGainParamDefinition param_def(
+      MakeVariableSubblocksParamDefinitionBaseArgs(parameter_id, kSampleRate,
+                                                   subblock_durations));
+  auto obu = ParameterBlockObu::CreateMode0(ObuHeader(), param_def);
+  ASSERT_THAT(obu, NotNull());
+  const InternalTimestamp end_timestamp =
+      start_timestamp + static_cast<InternalTimestamp>(obu->GetDuration());
+  for (size_t i = 0; i < subblocks.size(); ++i) {
+    obu->subblocks_[i] = std::make_unique<MixGainParameterData>(
+        MixGainParameterData::Make(subblocks[i]));
+  }
+  ASSERT_THAT(manager.AddParameterBlock(
+                  {std::move(obu), start_timestamp, end_timestamp}),
+              IsOk());
 }
 
 class MockRenderer : public AudioElementRendererBase {
@@ -169,6 +198,16 @@ class DefaultLayoutRendererTest : public ::testing::Test {
           }}}};
   }
 
+  absl::Status RenderUnityFrame(DefaultLayoutRenderer& renderer,
+                                const AnimatedParametersManager& manager,
+                                InternalTimestamp start_timestamp,
+                                InternalTimestamp end_timestamp) {
+    return renderer.Render(CreateUnityStereoLabeledFrame(),
+                           id_to_parameter_block_, manager, start_timestamp,
+                           end_timestamp, rendered_samples_,
+                           valid_rendered_samples_);
+  }
+
   DescriptorObus::CodecConfigsById codec_configs_;
   DescriptorObus::AudioElementsById audio_elements_;
   std::vector<const AudioElementWithData*> audio_elements_in_sub_mix_;
@@ -181,7 +220,8 @@ class DefaultLayoutRendererTest : public ::testing::Test {
   absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>
       id_to_parameter_block_;
   absl::StatusOr<AnimatedParametersManager> animated_parameters_manager_ =
-      AnimatedParametersManager::Create({});
+      AnimatedParametersManager::Create(
+          {{kParameterId, GetDefaultMixGainParamDefinition()}});
   std::vector<std::vector<InternalSampleType>> rendered_samples_;
   std::vector<absl::Span<const InternalSampleType>> valid_rendered_samples_;
 };
@@ -451,33 +491,164 @@ TEST_F(DefaultLayoutRendererTest,
           QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8));
   auto renderer = CreateRealRenderer();
   ASSERT_THAT(renderer, NotNull());
-  auto parameter_block =
-      ParameterBlockObu::CreateMode0(ObuHeader(), element_mix_gain);
-  ASSERT_THAT(parameter_block, NotNull());
-  parameter_block->subblocks_.clear();
-  parameter_block->subblocks_.push_back(
-      std::make_unique<MixGainParameterData>(MixGainParameterData::Make(
-          AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8))));
-  const ParameterBlockWithData parameter_block_with_data = {
-      .obu = std::move(parameter_block),
-      .start_timestamp = 0,
-      .end_timestamp = kNumSamplesPerFrame,
-  };
-  const absl::flat_hash_map<DecodedUleb128, const ParameterBlockWithData*>
-      id_to_parameter_block = {
-          {kElementMixGainParameterId, &parameter_block_with_data}};
-  const IdLabeledFrameMap id_to_labeled_frame = CreateUnityStereoLabeledFrame();
+  auto manager = AnimatedParametersManager::Create(
+      {{kParameterId, output_mix_gain_},
+       {kElementMixGainParameterId, element_mix_gain}});
+  ASSERT_THAT(manager, IsOk());
+  AddMixGainBlock(*manager, kElementMixGainParameterId, /*start_timestamp=*/0,
+                  {kNumSamplesPerFrame},
+                  {AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8)});
 
-  ASSERT_THAT(renderer->Render(id_to_labeled_frame, id_to_parameter_block,
-                               *animated_parameters_manager_,
-                               /*start_timestamp=*/0, kNumSamplesPerFrame,
-                               rendered_samples_, valid_rendered_samples_),
+  ASSERT_THAT(RenderUnityFrame(*renderer, *manager, 0, kNumSamplesPerFrame),
               IsOk());
 
   ASSERT_EQ(valid_rendered_samples_.size(), kNumChannelsForStereo);
-  EXPECT_THAT(valid_rendered_samples_,
-              Each(AllOf(SizeIs(kNumSamplesPerFrame),
-                         Each(DoubleNear(kLinearMinus12Db, kGainTolerance)))));
+  EXPECT_THAT(valid_rendered_samples_, AllSamplesNear(kLinearMinus12Db));
+}
+
+TEST_F(DefaultLayoutRendererTest,
+       RenderInterpolatesSingleFrameMultiSubblockAndGapMixGain) {
+  constexpr DecodedUleb128 kElementMixGainParameterId = kParameterId + 1;
+  output_mix_gain_.default_mix_gain_ =
+      QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8);
+  MixGainParamDefinition element_mix_gain(
+      {.parameter_id = kElementMixGainParameterId,
+       .parameter_rate = kSampleRate});
+  element_mix_gain.default_mix_gain_ =
+      QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8);
+  sub_mix_audio_elements_[0].element_mix_gain = element_mix_gain;
+  auto renderer = CreateRealRenderer();
+  ASSERT_THAT(renderer, NotNull());
+  auto manager = AnimatedParametersManager::Create(
+      {{kParameterId, output_mix_gain_},
+       {kElementMixGainParameterId, element_mix_gain}});
+  ASSERT_THAT(manager, IsOk());
+  AddMixGainBlock(
+      *manager, kElementMixGainParameterId, /*start_timestamp=*/0, {2, 4},
+      {AnimatedParameterData<int16_t>::MakeStep(0),
+       AnimatedParameterData<int16_t>::MakeInterLinear(kMinus12DbQ7_8)});
+
+  ASSERT_THAT(RenderUnityFrame(*renderer, *manager, 0, kNumSamplesPerFrame),
+              IsOk());
+
+  ASSERT_EQ(valid_rendered_samples_.size(), kNumChannelsForStereo);
+  for (const auto& channel_samples : valid_rendered_samples_) {
+    ASSERT_THAT(channel_samples, SizeIs(kNumSamplesPerFrame));
+    EXPECT_THAT(channel_samples.subspan(0, 3),
+                Each(DoubleNear(kLinearMinus6Db, kGainTolerance)));
+    EXPECT_THAT(channel_samples[4],
+                DoubleNear(kLinearMinus12Db, kGainTolerance));
+    EXPECT_THAT(channel_samples[5], DoubleNear(0.177828, kGainTolerance));
+    EXPECT_THAT(channel_samples.subspan(6, 2),
+                Each(DoubleNear(kLinearMinus12Db, kGainTolerance)));
+  }
+}
+
+TEST_F(DefaultLayoutRendererTest,
+       RenderAppliesFrameAlignedMultiFrameMixGainAcrossFrames) {
+  auto renderer = CreateRealRenderer();
+  ASSERT_THAT(renderer, NotNull());
+  AddMixGainBlock(*animated_parameters_manager_, kParameterId,
+                  /*start_timestamp=*/0,
+                  {kNumSamplesPerFrame, kNumSamplesPerFrame},
+                  {AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8),
+                   AnimatedParameterData<int16_t>::MakeStep(0)});
+
+  ASSERT_THAT(RenderUnityFrame(*renderer, *animated_parameters_manager_, 0,
+                               kNumSamplesPerFrame),
+              IsOk());
+  EXPECT_THAT(valid_rendered_samples_, AllSamplesNear(kLinearMinus12Db));
+  animated_parameters_manager_->AdvanceTo(kNumSamplesPerFrame);
+
+  ASSERT_THAT(RenderUnityFrame(*renderer, *animated_parameters_manager_,
+                               kNumSamplesPerFrame, 2 * kNumSamplesPerFrame),
+              IsOk());
+  EXPECT_THAT(valid_rendered_samples_, AllSamplesNear(1.0));
+}
+
+TEST_F(DefaultLayoutRendererTest,
+       RenderReturnsUnimplementedForMultiFrameOrStraddlingMixGain) {
+  auto renderer = CreateRealRenderer();
+  ASSERT_THAT(renderer, NotNull());
+  const auto step_minus_6 =
+      AnimatedParameterData<int16_t>::MakeStep(kMinus6DbQ7_8);
+  const auto step_zero = AnimatedParameterData<int16_t>::MakeStep(0);
+  AddMixGainBlock(*animated_parameters_manager_, kParameterId,
+                  /*start_timestamp=*/0, {2 * kNumSamplesPerFrame},
+                  {step_minus_6});
+
+  EXPECT_THAT(RenderUnityFrame(*renderer, *animated_parameters_manager_, 0,
+                               kNumSamplesPerFrame),
+              StatusIs(absl::StatusCode::kUnimplemented));
+  animated_parameters_manager_->AdvanceTo(kNumSamplesPerFrame);
+  EXPECT_THAT(RenderUnityFrame(*renderer, *animated_parameters_manager_,
+                               kNumSamplesPerFrame, 2 * kNumSamplesPerFrame),
+              StatusIs(absl::StatusCode::kUnimplemented));
+
+  auto late_manager = AnimatedParametersManager::Create(
+      {{kParameterId, GetDefaultMixGainParamDefinition()}});
+  ASSERT_THAT(late_manager, IsOk());
+  AddMixGainBlock(*late_manager, kParameterId, /*start_timestamp=*/0,
+                  {kNumSamplesPerFrame, kNumSamplesPerFrame * 3 / 2},
+                  {step_minus_6, step_zero});
+
+  ASSERT_THAT(
+      RenderUnityFrame(*renderer, *late_manager, 0, kNumSamplesPerFrame),
+      IsOk());
+  late_manager->AdvanceTo(kNumSamplesPerFrame);
+  EXPECT_THAT(RenderUnityFrame(*renderer, *late_manager, kNumSamplesPerFrame,
+                               2 * kNumSamplesPerFrame),
+              StatusIs(absl::StatusCode::kUnimplemented));
+}
+
+TEST_F(DefaultLayoutRendererTest,
+       RenderReturnsErrorsForRateMismatchAndUnregisteredId) {
+  constexpr DecodedUleb128 kElementMixGainParameterId = kParameterId + 1;
+  const MixGainParamDefinition element_mix_gain(
+      {.parameter_id = kElementMixGainParameterId,
+       .parameter_rate = kSampleRate});
+  sub_mix_audio_elements_[0].element_mix_gain = element_mix_gain;
+  auto renderer = CreateRealRenderer();
+  ASSERT_THAT(renderer, NotNull());
+  auto empty_manager = AnimatedParametersManager::Create({});
+  ASSERT_THAT(empty_manager, IsOk());
+  auto element_only_manager = AnimatedParametersManager::Create(
+      {{kElementMixGainParameterId, element_mix_gain}});
+  ASSERT_THAT(element_only_manager, IsOk());
+  sub_mix_audio_elements_[0].element_mix_gain = MixGainParamDefinition(
+      {.parameter_id = kParameterId, .parameter_rate = kSampleRate / 2});
+  auto mismatched_rate_renderer = CreateRealRenderer();
+  ASSERT_THAT(mismatched_rate_renderer, NotNull());
+
+  EXPECT_THAT(
+      RenderUnityFrame(*mismatched_rate_renderer, *animated_parameters_manager_,
+                       0, kNumSamplesPerFrame),
+      StatusIs(absl::StatusCode::kUnimplemented));
+  EXPECT_THAT(
+      RenderUnityFrame(*renderer, *empty_manager, 0, kNumSamplesPerFrame),
+      StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(RenderUnityFrame(*renderer, *element_only_manager, 0,
+                               kNumSamplesPerFrame),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(DefaultLayoutRendererTest,
+       RenderFillsTrailingTicksWithDefaultGainWhenWindowShorterThanFrame) {
+  output_mix_gain_.default_mix_gain_ =
+      QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8);
+  sub_mix_audio_elements_[0].element_mix_gain.default_mix_gain_ =
+      QFormatOrFloatingPoint::MakeFromQ7_8(kMinus6DbQ7_8);
+  auto renderer = CreateRealRenderer();
+  ASSERT_THAT(renderer, NotNull());
+  auto manager =
+      AnimatedParametersManager::Create({{kParameterId, output_mix_gain_}});
+  ASSERT_THAT(manager, IsOk());
+
+  ASSERT_THAT(RenderUnityFrame(*renderer, *manager, 0, kNumSamplesPerFrame / 2),
+              IsOk());
+
+  ASSERT_EQ(valid_rendered_samples_.size(), kNumChannelsForStereo);
+  EXPECT_THAT(valid_rendered_samples_, AllSamplesNear(kLinearMinus12Db));
 }
 
 }  // namespace
