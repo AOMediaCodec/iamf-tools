@@ -7,16 +7,26 @@ package(default_visibility = [
     "//validation:__subpackages__",
 ])
 
-# keep-sorted start block=yes prefix_order=bzl_library,generate_build_info,cc_library newline_separated=yes
+# keep-sorted start block=yes prefix_order=bzl_library,config_setting,generate_build_info,cc_library newline_separated=yes
 bzl_library(
     name = "build_info_bzl",
     srcs = ["build_info.bzl"],
     visibility = ["//visibility:private"],
 )
 
+config_setting(
+    name = "stamp_enabled",
+    values = {"stamp": "1"},
+    visibility = ["//visibility:private"],
+)
+
 generate_build_info(
     name = "generated_build_info",
     out = "generated_build_info.cc",
+    stamp = select({
+        ":stamp_enabled": True,
+        "//conditions:default": False,
+    }),
 )
 
 cc_library(

@@ -10,7 +10,19 @@
 
 """Rule to generate stamped GetStampedBuildVersion() C++ source from Bazel workspace status."""
 
+_UNSTAMPED_BUILD_INFO = """namespace iamf_tools {
+const char* GetStampedBuildVersion() { return ""; }
+}  // namespace iamf_tools
+"""
+
 def _generate_build_info_impl(ctx):
+    if not ctx.attr.stamp:
+        ctx.actions.write(
+            output = ctx.outputs.out,
+            content = _UNSTAMPED_BUILD_INFO,
+        )
+        return
+
     args = ctx.actions.args()
     args.add(ctx.version_file)
     args.add(ctx.outputs.out)
@@ -31,6 +43,10 @@ const char* GetStampedBuildVersion() { return "$build_version"; }
 }  // namespace iamf_tools
 EOF
 """,
+        # ctx.version_file is volatile and excluded from action cache keys;
+        # disable caching so stamped builds neither reuse nor publish stale
+        # build versions.
+        execution_requirements = {"no-cache": ""},
         mnemonic = "GenerateBuildInfo",
     )
 
@@ -38,5 +54,6 @@ generate_build_info = rule(
     implementation = _generate_build_info_impl,
     attrs = {
         "out": attr.output(mandatory = True),
+        "stamp": attr.bool(default = False),
     },
 )
