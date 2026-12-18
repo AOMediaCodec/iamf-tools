@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <list>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "absl/types/span.h"
@@ -25,16 +26,21 @@
 #include "iamf/cli/audio_element_with_data.h"
 #include "iamf/cli/audio_frame_with_data.h"
 #include "iamf/cli/descriptor_obus.h"
+#include "iamf/cli/obu_with_data_generator.h"
 #include "iamf/cli/parameter_block_with_data.h"
 #include "iamf/cli/tests/cli_test_utils.h"
 #include "iamf/cli/user_metadata_builder/iamf_input_layout.h"
 #include "iamf/include/iamf_tools/iamf_tools_api_types.h"
+#include "iamf/obu/audio_element.h"
 #include "iamf/obu/audio_frame.h"
 #include "iamf/obu/ia_sequence_header.h"
 #include "iamf/obu/mix_presentation.h"
 #include "iamf/obu/obu_base.h"
 #include "iamf/obu/obu_header.h"
+#include "iamf/obu/param_definitions/polar_param_definition.h"
+#include "iamf/obu/rendering_config.h"
 #include "iamf/obu/temporal_delimiter.h"
+#include "iamf/obu/tests/obu_test_utils.h"
 #include "iamf/obu/types.h"
 
 namespace iamf_tools {
@@ -107,6 +113,73 @@ std::vector<uint8_t> GenerateBaseEnhancedDescriptorObus() {
                                 &codec_configs.at(kFirstCodecConfigId),
                                 &audio_elements.at(kFirstAudioElementId).obu,
                                 &mix_presentation_obus.front()});
+}
+
+enum class ExtraV2AudioElementKind {
+  kNone,
+  kStereo,
+  kFourthOrderAmbisonics,
+};
+
+void GenerateV2ObjectDescriptorObus(ProfileVersion primary_profile,
+                                    ProfileVersion additional_profile,
+                                    ExtraV2AudioElementKind extra_audio_element,
+                                    std::vector<uint8_t>& out_descriptors) {
+  const IASequenceHeaderObu ia_sequence_header(ObuHeader(), primary_profile,
+                                               additional_profile);
+  CodecConfigsById codec_configs;
+  AddLpcmCodecConfig(kFirstCodecConfigId, kNumSamplesPerFrame, kBitDepth,
+                     kSampleRate, codec_configs);
+
+  AudioElementsById audio_elements;
+  auto objects_config = ObjectsConfig::Create(/*num_objects=*/1, {});
+  ASSERT_TRUE(objects_config.ok());
+  auto object_obu = AudioElementObu::CreateForObjects(
+      ObuHeader(), kFirstAudioElementId, /*reserved=*/0, kFirstCodecConfigId,
+      kFirstSubstreamId, *objects_config);
+  ASSERT_TRUE(object_obu.ok());
+  auto object_with_data = ObuWithDataGenerator::GenerateAudioElementWithData(
+      codec_configs, *object_obu);
+  ASSERT_TRUE(object_with_data.ok());
+  audio_elements.emplace(kFirstAudioElementId, *std::move(object_with_data));
+
+  std::vector<DecodedUleb128> audio_element_ids = {kFirstAudioElementId};
+  std::list<const ObuBase*> obus_to_serialize = {
+      &ia_sequence_header, &codec_configs.at(kFirstCodecConfigId),
+      &audio_elements.at(kFirstAudioElementId).obu};
+  if (extra_audio_element != ExtraV2AudioElementKind::kNone) {
+    constexpr DecodedUleb128 kSecondAudioElementId = kFirstAudioElementId + 1;
+    if (extra_audio_element == ExtraV2AudioElementKind::kStereo) {
+      AddScalableAudioElementWithSubstreamIds(
+          IamfInputLayout::kStereo, kSecondAudioElementId, kFirstCodecConfigId,
+          {kFirstSubstreamId + 1}, codec_configs, audio_elements);
+    } else {
+      constexpr std::array<DecodedUleb128, 25> kFoASubstreamIds = {
+          100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112,
+          113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124};
+      AddAmbisonicsMonoAudioElementWithSubstreamIds(
+          kSecondAudioElementId, kFirstCodecConfigId, kFoASubstreamIds,
+          codec_configs, audio_elements);
+    }
+    audio_element_ids.push_back(kSecondAudioElementId);
+    obus_to_serialize.push_back(&audio_elements.at(kSecondAudioElementId).obu);
+  }
+
+  MixPresentationObus mix_presentation_obus;
+  AddMixPresentationObuWithAudioElementIds(
+      kFirstMixPresentationId, audio_element_ids, kCommonMixGainParameterId,
+      kCommonParameterRate, mix_presentation_obus);
+  constexpr DecodedUleb128 kPositionParameterId = 1000;
+  mix_presentation_obus.front()
+      .sub_mixes_.front()
+      .audio_elements.front()
+      .rendering_config.rendering_config_param_definitions = {
+      RenderingConfigParamDefinition::Create(
+          PolarParamDefinition(MakeScheduleInParameterBlockBaseArgs(
+              kPositionParameterId, kCommonParameterRate)),
+          {})};
+  obus_to_serialize.push_back(&mix_presentation_obus.front());
+  out_descriptors = SerializeObusExpectOk(obus_to_serialize);
 }
 
 api::IamfDecoder::Settings GetStereoDecoderSettings() {
@@ -509,6 +582,73 @@ TEST(CreateFromDescriptors, SucceedsWithBaseEnhancedProfileWhenConfigured) {
       kSettingsWithBaseEnhancedProfile, descriptors.data(), descriptors.size(),
       decoder);
   EXPECT_TRUE(status.ok());
+}
+
+TEST(CreateThenDecode, AcceptsBaseAdvancedObjectDescriptorsByDefault) {
+  std::unique_ptr<api::IamfDecoder> decoder;
+  ASSERT_TRUE(
+      api::IamfDecoder::Create(api::IamfDecoder::Settings{}, decoder).ok());
+  std::vector<uint8_t> descriptors;
+  ASSERT_NO_FATAL_FAILURE(GenerateV2ObjectDescriptorObus(
+      ProfileVersion::kIamfBaseAdvancedProfile,
+      ProfileVersion::kIamfBaseAdvancedProfile, ExtraV2AudioElementKind::kNone,
+      descriptors));
+  const TemporalDelimiterObu temporal_delimiter_obu =
+      TemporalDelimiterObu(ObuHeader());
+  const auto serialized_temporal_delimiter =
+      SerializeObusExpectOk({&temporal_delimiter_obu});
+  descriptors.insert(descriptors.end(), serialized_temporal_delimiter.begin(),
+                     serialized_temporal_delimiter.end());
+
+  EXPECT_TRUE(decoder->Decode(descriptors.data(), descriptors.size()).ok());
+  EXPECT_TRUE(decoder->IsDescriptorProcessingComplete());
+}
+
+TEST(CreateFromDescriptors, AcceptsBaseAdvancedObjectDescriptorsByDefault) {
+  std::vector<uint8_t> descriptors;
+  ASSERT_NO_FATAL_FAILURE(GenerateV2ObjectDescriptorObus(
+      ProfileVersion::kIamfBaseAdvancedProfile,
+      ProfileVersion::kIamfBaseAdvancedProfile, ExtraV2AudioElementKind::kNone,
+      descriptors));
+  std::unique_ptr<api::IamfDecoder> decoder;
+
+  EXPECT_TRUE(api::IamfDecoder::CreateFromDescriptors(
+                  api::IamfDecoder::Settings{}, descriptors.data(),
+                  descriptors.size(), decoder)
+                  .ok());
+  EXPECT_TRUE(decoder->IsDescriptorProcessingComplete());
+}
+
+TEST(CreateFromDescriptors,
+     AcceptsAdvanced1MixedObjectAndChannelDescriptorsByDefault) {
+  std::vector<uint8_t> descriptors;
+  ASSERT_NO_FATAL_FAILURE(GenerateV2ObjectDescriptorObus(
+      ProfileVersion::kIamfAdvanced1Profile,
+      ProfileVersion::kIamfAdvanced1Profile, ExtraV2AudioElementKind::kStereo,
+      descriptors));
+  std::unique_ptr<api::IamfDecoder> decoder;
+
+  EXPECT_TRUE(api::IamfDecoder::CreateFromDescriptors(
+                  api::IamfDecoder::Settings{}, descriptors.data(),
+                  descriptors.size(), decoder)
+                  .ok());
+  EXPECT_TRUE(decoder->IsDescriptorProcessingComplete());
+}
+
+TEST(CreateFromDescriptors,
+     AcceptsAdvanced2DescriptorsAbove18ChannelsByDefault) {
+  std::vector<uint8_t> descriptors;
+  ASSERT_NO_FATAL_FAILURE(GenerateV2ObjectDescriptorObus(
+      ProfileVersion::kIamfAdvanced2Profile,
+      ProfileVersion::kIamfAdvanced2Profile,
+      ExtraV2AudioElementKind::kFourthOrderAmbisonics, descriptors));
+  std::unique_ptr<api::IamfDecoder> decoder;
+
+  EXPECT_TRUE(api::IamfDecoder::CreateFromDescriptors(
+                  api::IamfDecoder::Settings{}, descriptors.data(),
+                  descriptors.size(), decoder)
+                  .ok());
+  EXPECT_TRUE(decoder->IsDescriptorProcessingComplete());
 }
 
 TEST(Decode, SucceedsAndProcessesDescriptorsWithTemporalDelimiterAtEnd) {

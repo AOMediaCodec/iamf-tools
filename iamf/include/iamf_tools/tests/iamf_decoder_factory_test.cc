@@ -24,6 +24,7 @@
 #include "iamf/obu/ia_sequence_header.h"
 #include "iamf/obu/mix_presentation.h"
 #include "iamf/obu/obu_header.h"
+#include "iamf/obu/rendering_config.h"
 #include "iamf/obu/types.h"
 
 namespace {
@@ -59,6 +60,34 @@ std::vector<uint8_t> GenerateBasicDescriptorObus() {
   AddMixPresentationObuWithAudioElementIds(
       kFirstMixPresentationId, {kFirstAudioElementId},
       kCommonMixGainParameterId, kCommonParameterRate, mix_presentation_obus);
+  return iamf_tools::SerializeObusExpectOk(
+      {&ia_sequence_header, &codec_configs.at(kFirstCodecConfigId),
+       &audio_elements.at(kFirstAudioElementId).obu,
+       &mix_presentation_obus.front()});
+}
+
+std::vector<uint8_t> GenerateBaseAdvancedDescriptorObus() {
+  const iamf_tools::IASequenceHeaderObu ia_sequence_header(
+      iamf_tools::ObuHeader(),
+      iamf_tools::ProfileVersion::kIamfBaseAdvancedProfile,
+      iamf_tools::ProfileVersion::kIamfBaseAdvancedProfile);
+  CodecConfigsById codec_configs;
+  AddLpcmCodecConfig(kFirstCodecConfigId, kNumSamplesPerFrame, kBitDepth,
+                     kSampleRate, codec_configs);
+  AudioElementsById audio_elements;
+  AddAmbisonicsMonoAudioElementWithSubstreamIds(
+      kFirstAudioElementId, kFirstCodecConfigId, {kFirstSubstreamId},
+      codec_configs, audio_elements);
+  std::list<iamf_tools::MixPresentationObu> mix_presentation_obus;
+  AddMixPresentationObuWithAudioElementIds(
+      kFirstMixPresentationId, {kFirstAudioElementId},
+      kCommonMixGainParameterId, kCommonParameterRate, mix_presentation_obus);
+  mix_presentation_obus.front()
+      .sub_mixes_[0]
+      .audio_elements[0]
+      .rendering_config.headphones_rendering_mode =
+      iamf_tools::RenderingConfig::HeadphonesRenderingMode::
+          kHeadphonesRenderingModeBinauralHeadLocked;
   return iamf_tools::SerializeObusExpectOk(
       {&ia_sequence_header, &codec_configs.at(kFirstCodecConfigId),
        &audio_elements.at(kFirstAudioElementId).obu,
@@ -172,6 +201,13 @@ TEST(CreateFromDescriptors, FailsWithIncompleteDescriptorObus) {
   auto decoder = IamfDecoderFactory::CreateFromDescriptors(
       settings, descriptors.data(), descriptors.size());
   EXPECT_EQ(decoder, nullptr);
+}
+
+TEST(CreateFromDescriptors, AcceptsBaseAdvancedDescriptorsWithDefaultSettings) {
+  auto descriptors = GenerateBaseAdvancedDescriptorObus();
+  auto decoder = IamfDecoderFactory::CreateFromDescriptors(
+      IamfDecoderFactory::Settings{}, descriptors.data(), descriptors.size());
+  EXPECT_NE(decoder, nullptr);
 }
 
 }  // namespace

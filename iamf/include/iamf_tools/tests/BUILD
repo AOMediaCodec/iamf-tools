@@ -12,6 +12,7 @@ cc_test(
         "//iamf/obu:ia_sequence_header",
         "//iamf/obu:mix_presentation",
         "//iamf/obu:obu_header",
+        "//iamf/obu:rendering_config",
         "//iamf/obu:types",
         "@googletest//:gtest_main",
     ],

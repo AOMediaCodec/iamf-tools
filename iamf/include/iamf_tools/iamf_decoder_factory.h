@@ -48,8 +48,12 @@ class IamfDecoderFactory {
     // error. Typically all profiles the client is capable of handling should
     // be provided, to ensure compatibility with as many mixes as possible.
     std::unordered_set<ProfileVersion> requested_profile_versions = {
-        ProfileVersion::kIamfSimpleProfile, ProfileVersion::kIamfBaseProfile,
-        ProfileVersion::kIamfBaseEnhancedProfile};
+        ProfileVersion::kIamfSimpleProfile,
+        ProfileVersion::kIamfBaseProfile,
+        ProfileVersion::kIamfBaseEnhancedProfile,
+        ProfileVersion::kIamfBaseAdvancedProfile,
+        ProfileVersion::kIamfAdvanced1Profile,
+        ProfileVersion::kIamfAdvanced2Profile};
 
     // Specifies the desired bit depth for the output samples.
     OutputSampleType requested_output_sample_type =
