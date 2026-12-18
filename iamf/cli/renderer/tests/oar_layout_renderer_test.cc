@@ -456,6 +456,41 @@ class OarLayoutRendererTest : public ::testing::Test {
     return frame;
   }
 
+  void VerifyTpCAndLtbStereoRouting(
+      const ScalableChannelLayoutConfig& layout_config,
+      absl::Span<const DecodedUleb128> substream_ids,
+      absl::Span<const ChannelLabel::Label> silent_labels) {
+    CreateScalableAudioElementForLayout(kAudioElementId, substream_ids,
+                                        layout_config);
+    auto renderer = CreateRenderer({kAudioElementId});
+    ASSERT_NE(renderer, nullptr);
+
+    const std::vector<InternalSampleType> kActive(kCommonNumSamplesPerFrame,
+                                                  1.0);
+    const std::vector<InternalSampleType> kSilent(kCommonNumSamplesPerFrame,
+                                                  0.0);
+    LabeledFrame frame = {.samples_to_trim_at_end = 0,
+                          .samples_to_trim_at_start = 0};
+    for (const auto label : silent_labels) {
+      frame.label_to_samples.emplace(label, kSilent);
+    }
+    frame.label_to_samples[kTpC] = kActive;
+    id_to_labeled_frame_[kAudioElementId] = std::move(frame);
+
+    ASSERT_THAT(RenderFrame(*renderer, *animated_parameters_manager_, 0),
+                IsOk());
+    EXPECT_GT(valid_rendered_samples_[0][0], 0.0);
+    EXPECT_NEAR(valid_rendered_samples_[0][0], valid_rendered_samples_[1][0],
+                kGainTolerance);
+
+    id_to_labeled_frame_[kAudioElementId].label_to_samples[kTpC] = kSilent;
+    id_to_labeled_frame_[kAudioElementId].label_to_samples[kLtb4] = kActive;
+    ASSERT_THAT(RenderFrame(*renderer, *animated_parameters_manager_,
+                            kCommonNumSamplesPerFrame),
+                IsOk());
+    EXPECT_GT(valid_rendered_samples_[0][0], valid_rendered_samples_[1][0]);
+  }
+
   const ScalableChannelLayoutConfig kLayoutConfig5_1;
   DescriptorObus::CodecConfigsById codec_config_obus_;
   DescriptorObus::AudioElementsById audio_elements_;
@@ -1622,6 +1657,40 @@ TEST_F(OarLayoutRendererTest,
   EXPECT_THAT(RenderFrame(*renderer, *animated_parameters_manager_,
                           /*start_timestamp=*/0),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(OarLayoutRendererTest,
+       RenderTop5ChRoutesTpCAndLtbToExpectedStereoChannels) {
+  const ScalableChannelLayoutConfig kTop5ChConfig = {
+      .channel_audio_layer_configs = {ChannelAudioLayerConfig{
+          .loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+          .output_gain_is_present_flag = false,
+          .recon_gain_is_present_flag = false,
+          .substream_count = 3,
+          .coupled_substream_count = 2,
+          .expanded_loudspeaker_layout =
+              ChannelAudioLayerConfig::kExpandedLayoutTop5Ch,
+      }}};
+  VerifyTpCAndLtbStereoRouting(kTop5ChConfig, {0, 1, 2},
+                               {kLtf4, kRtf4, kLtb4, kRtb4});
+}
+
+TEST_F(OarLayoutRendererTest,
+       Render7_1_5_4RoutesTpCAndLtbToExpectedStereoChannels) {
+  const ScalableChannelLayoutConfig k7_1_5_4Config = {
+      .channel_audio_layer_configs = {ChannelAudioLayerConfig{
+          .loudspeaker_layout = ChannelAudioLayerConfig::kLayoutExpanded,
+          .output_gain_is_present_flag = false,
+          .recon_gain_is_present_flag = false,
+          .substream_count = 10,
+          .coupled_substream_count = 7,
+          .expanded_loudspeaker_layout =
+              ChannelAudioLayerConfig::kExpandedLayout7_1_5_4Ch,
+      }}};
+  VerifyTpCAndLtbStereoRouting(
+      k7_1_5_4Config, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
+      {kL7, kR7, kCentre, kLFE, kLss7, kRss7, kLrs7, kRrs7, kLtf4, kRtf4, kLtb4,
+       kRtb4, kBtFL, kBtFR, kBtBL, kBtBR});
 }
 
 }  // namespace

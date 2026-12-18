@@ -111,21 +111,36 @@ Output wav files are based on the
 presentation. Typically the ordering of channels is based on the related
 [ITU-2051-3](https://www.itu.int/rec/R-REC-BS.2051) layout.
 
-Mix Presentation Layout | Channel Order Convention | Channel Order
------------------------ | ------------------------ | -------------
-Sound System A (0+2+0)  | ITU-2051-3               | L, R
-Sound System B (0+5+0)  | ITU-2051-3               | L, R, C, LFE, Ls, Rs
-Sound System C (2+5+0)  | ITU-2051-3               | L, R, C, LFE, Ls, Rs, Ltf, Rtf
-Sound System D (4+5+0)  | ITU-2051-3               | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltr, Rtr
-Sound System E (4+5+1)  | ITU-2051-3               | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltr, Rtr, Cbf
-Sound System F (3+7+0)  | ITU-2051-3               | C, L, R, LH, RH, LS, RS, LB, RB, CH, LFE1, LFE2
-Sound System G (4+9+0)  | ITU-2051-3               | L, R, C, LFE, Lss, Rss, Lrs, Rrs, Ltf, Rtf, Ltb, Rtb, Lsc, Rsc
-Sound System H (9+10+3) | ITU-2051-3               | FL, FR, FC, LFE1, BL, BR, FLc, FRc, BC, LFE2, SiL, SiR, TpFL, TpFR, TpFC, TpC, TpBL, TpBR, TpSiL, TpSiR, TpBC, BtFC, BtFL, BtFR
-Sound System I (0+7+0)  | ITU_2051-3               | L, R, C, LFE, Lss, Rss, Lrs, Rrs
-Sound System J (4+7+0)  | ITU_2051-3               | L, R, C, LFE, Lss, Rss, Lrs, Rrs, Ltf, Rtf, Ltb, Rtb
-Sound System 10         | IAMF                     | L7, R7, C, LFE, Lss7, Rss7, Lrs7, Rrs7, Ltf2, Rtf2
-Sound System 11         | IAMF                     | L3, R3, C, LFE, Ltf3, Rtf3,
-Sound System 12         | IAMF                     | C
-Sound System 13         | IAMF                     | FL, FR, FC, LFE, BL, BR, FLc, FRc, SiL, SiR, TpFL, TpFR, TpBL, TpBR, TpSiL, TpSiR
-Sound System 14         | IAMF                     | L, R, C, LFE, Lss, Rss, Lrs, Rrs, Ltf, Rtf, Ltb, Rtb, TpC, BtFL, BtFR, BtBL, BtBR
-Binaural Layout         | IAMF                     | L2, R2
+| Mix Presentation Layout | Channel Order | Channel Order                      |
+:                         : Convention    :                                    :
+| ----------------------- | ------------- | ---------------------------------- |
+| Sound System A (0+2+0)  | ITU-2051-3    | L, R                               |
+| Sound System B (0+5+0)  | ITU-2051-3    | L, R, C, LFE, Ls, Rs               |
+| Sound System C (2+5+0)  | ITU-2051-3    | L, R, C, LFE, Ls, Rs, Ltf, Rtf     |
+| Sound System D (4+5+0)  | ITU-2051-3    | L, R, C, LFE, Ls, Rs, Ltf, Rtf,    |
+:                         :               : Ltr, Rtr                           :
+| Sound System E (4+5+1)  | ITU-2051-3    | L, R, C, LFE, Ls, Rs, Ltf, Rtf,    |
+:                         :               : Ltr, Rtr, Cbf                      :
+| Sound System F (3+7+0)  | ITU-2051-3    | C, L, R, LH, RH, LS, RS, LB, RB,   |
+:                         :               : CH, LFE1, LFE2                     :
+| Sound System G (4+9+0)  | ITU-2051-3    | L, R, C, LFE, Lss, Rss, Lrs, Rrs,  |
+:                         :               : Ltf, Rtf, Ltb, Rtb, Lsc, Rsc       :
+| Sound System H (9+10+3) | ITU-2051-3    | FL, FR, FC, LFE1, BL, BR, FLc,     |
+:                         :               : FRc, BC, LFE2, SiL, SiR, TpFL,     :
+:                         :               : TpFR, TpFC, TpC, TpBL, TpBR,       :
+:                         :               : TpSiL, TpSiR, TpBC, BtFC, BtFL,    :
+:                         :               : BtFR                               :
+| Sound System I (0+7+0)  | ITU_2051-3    | L, R, C, LFE, Lss, Rss, Lrs, Rrs   |
+| Sound System J (4+7+0)  | ITU_2051-3    | L, R, C, LFE, Lss, Rss, Lrs, Rrs,  |
+:                         :               : Ltf, Rtf, Ltb, Rtb                 :
+| Sound System 10         | IAMF          | L7, R7, C, LFE, Lss7, Rss7, Lrs7,  |
+:                         :               : Rrs7, Ltf2, Rtf2                   :
+| Sound System 11         | IAMF          | L3, R3, C, LFE, Ltf3, Rtf3,        |
+| Sound System 12         | IAMF          | C                                  |
+| Sound System 13         | IAMF          | FL, FR, FC, LFE, BL, BR, FLc, FRc, |
+:                         :               : SiL, SiR, TpFL, TpFR, TpBL, TpBR,  :
+:                         :               : TpSiL, TpSiR                       :
+| Sound System 14         | IAMF          | L, R, C, LFE, Lss, Rss, Lrs, Rrs,  |
+:                         :               : Ltf, Rtf, TpC, Ltb, Rtb, BtFL,     :
+:                         :               : BtFR, BtBL, BtBR                   :
+| Binaural Layout         | IAMF          | L2, R2                             |

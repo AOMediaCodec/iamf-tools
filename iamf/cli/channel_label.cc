@@ -89,7 +89,7 @@ LookupEarChannelOrderFromExpandedLoudspeakerLayout(
                              kTpSiL, kTpSiR, kTpBC, kBtFC, kBtFL, kBtFR}};
   static const absl::NoDestructor<std::vector<ChannelLabel::Label>>
       k7_1_5_4ChannelOrder{{kL7, kR7, kCentre, kLFE, kLss7, kRss7, kLrs7, kRrs7,
-                            kLtf4, kRtf4, kLtb4, kRtb4, kTpC, kBtFL, kBtFR,
+                            kLtf4, kRtf4, kTpC, kLtb4, kRtb4, kBtFL, kBtFR,
                             kBtBL, kBtBR}};
   // Determine the related layout and then omit any irrelevant channels. This
   // ensures the permitted channels are in the same slot and allows downstream

@@ -312,7 +312,7 @@ INSTANTIATE_TEST_SUITE_P(ExpandedLayout7_1_5_4Ch,
                          Values<ExpandedLayoutAndChannelOrderTestCase>(
                              {kExpandedLayout7_1_5_4Ch,
                               {kL7, kR7, kCentre, kLFE, kLss7, kRss7, kLrs7,
-                               kRrs7, kLtf4, kRtf4, kLtb4, kRtb4, kTpC, kBtFL,
+                               kRrs7, kLtf4, kRtf4, kTpC, kLtb4, kRtb4, kBtFL,
                                kBtFR, kBtBL, kBtBR}}));
 
 INSTANTIATE_TEST_SUITE_P(kExpandedLayoutBottom4Ch,
@@ -330,7 +330,7 @@ INSTANTIATE_TEST_SUITE_P(kExpandedLayoutTop1Ch,
                              {kExpandedLayoutTop1Ch,
                               {kOmitted, kOmitted, kOmitted, kOmitted, kOmitted,
                                kOmitted, kOmitted, kOmitted, kOmitted, kOmitted,
-                               kOmitted, kOmitted, kTpC, kOmitted, kOmitted,
+                               kTpC, kOmitted, kOmitted, kOmitted, kOmitted,
                                kOmitted, kOmitted}}));
 
 INSTANTIATE_TEST_SUITE_P(ExpandedLayoutTop5Ch,
@@ -338,8 +338,8 @@ INSTANTIATE_TEST_SUITE_P(ExpandedLayoutTop5Ch,
                          Values<ExpandedLayoutAndChannelOrderTestCase>(
                              {kExpandedLayoutTop5Ch,
                               {kOmitted, kOmitted, kOmitted, kOmitted, kOmitted,
-                               kOmitted, kOmitted, kOmitted, kLtf4, kRtf4,
-                               kLtb4, kRtb4, kTpC, kOmitted, kOmitted, kOmitted,
+                               kOmitted, kOmitted, kOmitted, kLtf4, kRtf4, kTpC,
+                               kLtb4, kRtb4, kOmitted, kOmitted, kOmitted,
                                kOmitted}}));
 
 TEST(LookupLabelsToReconstructFromScalableLoudspeakerLayout,

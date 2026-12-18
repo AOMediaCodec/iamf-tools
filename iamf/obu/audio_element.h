@@ -118,7 +118,7 @@ struct ChannelAudioLayerConfig {
         17,  // Bottom four channels (BtFL/BtFR/BtBL/BtBR) of 7.1.5.4.
     kExpandedLayoutTop1Ch = 18,  // Top channel (TpC) of 7.1.5.4.
     kExpandedLayoutTop5Ch =
-        19,  // Top five channel (Ltf/Rtf/Ltb/Rtb/TpC) of 7.1.5.4.
+        19,  // Top five channel (Ltf/Rtf/TpC/Ltb/Rtb) of 7.1.5.4.
     kExpandedLayoutReserved20 = 20,
     kExpandedLayoutReserved255 = 255,
   };

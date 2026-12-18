@@ -115,9 +115,10 @@ absl::StatusOr<std::vector<float>> GetItu1770_4ChannelWeights(
                 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f}},
               {kSoundSystem14_5_7_4,
                {1.0f, 1.0f, 1.0f, 0.0f, 1.41f, 1.41f, 1.0f, 1.0f, 1.0f, 1.0f,
-                1.0f, 1.0f,
                 // TpC:
                 1.0f,
+                // Ltb, Rtb:
+                1.0f, 1.0f,
                 // BtFL, BtFR, BtBL, BtBR:
                 1.0f, 1.0f, 1.0f, 1.0f}},
           });
