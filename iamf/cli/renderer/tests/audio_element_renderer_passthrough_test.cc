@@ -463,7 +463,9 @@ TEST(RenderLabeledFrame, RendersPassThroughStereoF) {
                          rendered_samples);
 
   const std::vector<std::vector<InternalSampleType>> expected_samples = {
-      {0.000, 0.100}, {0.001, 0.101}};
+      {0.000, 0.100}, {0.001, 0.101}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
+      {0, 0},         {0, 0},         {0, 0}, {0, 0}, {0, 0}, {0, 0},
+      {0, 0},         {0, 0},         {0, 0}, {0, 0}};
   EXPECT_THAT(rendered_samples, InternalSamples2DMatch(expected_samples));
 }
 
@@ -534,8 +536,36 @@ TEST(RenderLabeledFrame, RendersPassThroughTop1Ch) {
 
   std::vector<std::vector<InternalSampleType>> expected_samples(
       17, std::vector<InternalSampleType>(2));
-  constexpr size_t kTpCIndex = 15;
+  constexpr size_t kTpCIndex = 10;
   expected_samples[kTpCIndex] = {0.010, 0.110};
+  EXPECT_THAT(rendered_samples, InternalSamples2DMatch(expected_samples));
+}
+
+TEST(RenderLabeledFrame, RendersPassThroughTop5Ch) {
+  const LabeledFrame kTop5ChLabeledFrame = {
+      .label_to_samples = {{kLtf4, {0.010, 0.110}},
+                           {kRtf4, {0.011, 0.111}},
+                           {kLtb4, {0.012, 0.112}},
+                           {kRtb4, {0.013, 0.113}},
+                           {kTpC, {0.014, 0.114}}}};
+  auto pass_through_renderer =
+      AudioElementRendererPassThrough::CreateFromScalableChannelLayoutConfig(
+          GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
+              ChannelAudioLayerConfig::kExpandedLayoutTop5Ch),
+          GetScalableLayoutForSoundSystem(kSoundSystem14_5_7_4),
+          kFourSamplesPerFrame);
+
+  std::vector<std::vector<InternalSampleType>> rendered_samples;
+  RenderAndFlushExpectOk(kTop5ChLabeledFrame, pass_through_renderer.get(),
+                         rendered_samples);
+
+  std::vector<std::vector<InternalSampleType>> expected_samples(
+      17, std::vector<InternalSampleType>(2));
+  expected_samples[8] = {0.010, 0.110};   // Ltf4
+  expected_samples[9] = {0.011, 0.111};   // Rtf4
+  expected_samples[10] = {0.014, 0.114};  // TpC
+  expected_samples[11] = {0.012, 0.112};  // Ltb4
+  expected_samples[12] = {0.013, 0.113};  // Rtb4
   EXPECT_THAT(rendered_samples, InternalSamples2DMatch(expected_samples));
 }
 

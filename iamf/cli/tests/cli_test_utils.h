@@ -507,21 +507,26 @@ MATCHER(InternalSampleMatchesIntegralSample, "") {
 
 /*!\brief Matches two 2D `InternalSampleType` arrays.
  *
- * Used with a tuple of `InternalSampleType` and `int32_t`.
- *
  * For example:
  *    std::vector<std::vector<InternalSampleType>> samples;
  *    std::vector<std::vector<InternalSampleType>> expected_samples;
  *    EXPECT_THAT(samples, InternalSamples2DMatch(expected_samples));
  */
 MATCHER_P(InternalSamples2DMatch, expected, "") {
-  testing::ExplainMatchResult(testing::Eq(expected.size()), arg.size(),
-                              result_listener);
-  for (int c = 0; c < arg.size(); c++) {
-    return testing::ExplainMatchResult(
-        testing::Pointwise(testing::DoubleEq(), expected[c]), arg[c],
-        result_listener);
+  if (arg.size() != expected.size()) {
+    *result_listener << "whose channel count " << arg.size()
+                     << " does not match expected " << expected.size();
+    return false;
   }
+  for (size_t c = 0; c < arg.size(); ++c) {
+    if (!testing::ExplainMatchResult(
+            testing::Pointwise(testing::DoubleEq(), expected[c]), arg[c],
+            result_listener)) {
+      *result_listener << " (at channel " << c << ")";
+      return false;
+    }
+  }
+  return true;
 }
 
 /*!\brief Matches a 2D container's shape.

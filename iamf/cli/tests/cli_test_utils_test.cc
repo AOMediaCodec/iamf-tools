@@ -230,5 +230,59 @@ TEST(OneFrameDelayer, GetOutputSamplesAsSpanReturnsFinalFrameAfterFlush) {
             MakeSpanOfConstSpans(kFirstInputFrame));
 }
 
+TEST(InternalSamples2DMatch, MatchesIdenticalEmptySamples) {
+  const std::vector<std::vector<InternalSampleType>> kEmptySamples;
+
+  EXPECT_THAT(kEmptySamples, InternalSamples2DMatch(kEmptySamples));
+}
+
+TEST(InternalSamples2DMatch, MatchesIdenticalMultiChannelSamples) {
+  const std::vector<std::vector<InternalSampleType>> kSamples = {
+      {0.1, 0.2}, {0.3, 0.4}, {0.5, 0.6}};
+  const std::vector<std::vector<InternalSampleType>> kExpectedSamples = {
+      {0.1, 0.2}, {0.3, 0.4}, {0.5, 0.6}};
+
+  EXPECT_THAT(kSamples, InternalSamples2DMatch(kExpectedSamples));
+}
+
+TEST(InternalSamples2DMatch, DoesNotMatchWhenChannelCountDiffers) {
+  const std::vector<std::vector<InternalSampleType>> kTwoChannelSamples = {
+      {0.1, 0.2}, {0.3, 0.4}};
+  const std::vector<std::vector<InternalSampleType>> kOneChannelSamples = {
+      {0.1, 0.2}};
+
+  EXPECT_THAT(kTwoChannelSamples,
+              Not(InternalSamples2DMatch(kOneChannelSamples)));
+  EXPECT_THAT(kOneChannelSamples,
+              Not(InternalSamples2DMatch(kTwoChannelSamples)));
+}
+
+TEST(InternalSamples2DMatch, DoesNotMatchWhenFirstChannelDiffers) {
+  const std::vector<std::vector<InternalSampleType>> kSamples = {{0.1, 0.9},
+                                                                 {0.3, 0.4}};
+  const std::vector<std::vector<InternalSampleType>> kExpectedSamples = {
+      {0.1, 0.2}, {0.3, 0.4}};
+
+  EXPECT_THAT(kSamples, Not(InternalSamples2DMatch(kExpectedSamples)));
+}
+
+TEST(InternalSamples2DMatch, DoesNotMatchWhenSubsequentChannelDiffers) {
+  const std::vector<std::vector<InternalSampleType>> kSamples = {
+      {0.1, 0.2}, {0.3, 0.4}, {0.5, 0.9}};
+  const std::vector<std::vector<InternalSampleType>> kExpectedSamples = {
+      {0.1, 0.2}, {0.3, 0.4}, {0.5, 0.6}};
+
+  EXPECT_THAT(kSamples, Not(InternalSamples2DMatch(kExpectedSamples)));
+}
+
+TEST(InternalSamples2DMatch, DoesNotMatchWhenChannelSampleCountDiffers) {
+  const std::vector<std::vector<InternalSampleType>> kSamples = {
+      {0.1, 0.2}, {0.3, 0.4, 0.5}};
+  const std::vector<std::vector<InternalSampleType>> kExpectedSamples = {
+      {0.1, 0.2}, {0.3, 0.4}};
+
+  EXPECT_THAT(kSamples, Not(InternalSamples2DMatch(kExpectedSamples)));
+}
+
 }  // namespace
 }  // namespace iamf_tools
