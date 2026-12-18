@@ -17,7 +17,7 @@
 
 namespace iamf_tools {
 
-// Generated on Wed Dec 16 18:11:42 2026, GMT
+// Generated on Wed Dec 16 22:46:56 2026, GMT
 static constexpr float kDense_0[] = {0.707107, 0.707107};
 static constexpr uint8_t kSparse_1[] = {1, 2, 6};
 static constexpr uint8_t kSparse_2[] = {1, 2, 6};
@@ -331,7 +331,7 @@ static constexpr uint8_t kSparse_135[] = {
 static constexpr uint8_t kSparse_136[] = {
     2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  1,  1, 2,  2, 0,  4, 1,
     5, 2, 3, 6, 7, 0, 1, 4, 5, 8, 9, 11, 12, 8, 11, 9, 12, 3, 3,
-    3, 3, 6, 3, 6, 6, 6, 6, 6, 6, 6, 6,  6,  6, 3,  3, 3,  3};
+    3, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,  6,  6, 3,  3, 3,  3};
 static constexpr uint8_t kSparse_137[] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 2, 3, 0, 1, 0, 1,
     0, 1, 4, 5, 4, 5, 4, 5, 8, 8, 6, 6, 3, 3, 6, 6, 3, 3, 6, 6, 3, 3, 8, 8};

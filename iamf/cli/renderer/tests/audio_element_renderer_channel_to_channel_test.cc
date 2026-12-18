@@ -49,6 +49,7 @@ constexpr int kStereoL2ChannelIndex = 0;
 constexpr int kStereoR2ChannelIndex = 1;
 constexpr int k3_1_2LFEChannelIndex = 3;
 constexpr int k5_1LFEChannelIndex = 3;
+constexpr int k7_1_5_4LFEChannelIndex = 3;
 constexpr int k9_1_6LFEChannelIndex = 3;
 
 constexpr size_t kOneSamplePerFrame = 1;
@@ -74,6 +75,10 @@ const Layout k7_1_4Layout = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
     .specific_layout =
         LoudspeakersSsConventionLayout{.sound_system = kSoundSystemJ_4_7_0}};
+const Layout k7_1_5_4Layout = {
+    .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
+    .specific_layout =
+        LoudspeakersSsConventionLayout{.sound_system = kSoundSystem14_5_7_4}};
 const Layout k9_1_6Layout = {
     .layout_type = Layout::kLayoutTypeLoudspeakersSsConvention,
     .specific_layout =
@@ -559,6 +564,39 @@ TEST(RenderLabeledFrame, LFEPassesThroughFrom9_1_6) {
 
   ASSERT_GE(rendered_samples.size(), k5_1LFEChannelIndex);
   EXPECT_THAT(rendered_samples[k5_1LFEChannelIndex],
+              Pointwise(DoubleEq(), {kLFESample}));
+}
+
+TEST(RenderLabeledFrame, LFEPassesThroughFrom9_1_6To7_1_5_4) {
+  constexpr InternalSampleType kLFESample = 1234.0;
+  auto renderer = AudioElementRendererChannelToChannel::
+      CreateFromScalableChannelLayoutConfig(
+          GetScalableChannelLayoutConfigForExpandedLayoutSoundSystem(
+              ChannelAudioLayerConfig::kExpandedLayout9_1_6_ch),
+          k7_1_5_4Layout, kOneSamplePerFrame);
+  ASSERT_NE(renderer, nullptr);
+
+  std::vector<std::vector<InternalSampleType>> rendered_samples;
+  RenderAndFlushExpectOk({.label_to_samples = {{kFL, {kArbitrarySample1}},
+                                               {kFR, {kArbitrarySample1}},
+                                               {kFC, {kArbitrarySample1}},
+                                               {kLFE, {kLFESample}},
+                                               {kBL, {kArbitrarySample1}},
+                                               {kBR, {kArbitrarySample1}},
+                                               {kFLc, {kArbitrarySample1}},
+                                               {kFRc, {kArbitrarySample1}},
+                                               {kSiL, {kArbitrarySample1}},
+                                               {kSiR, {kArbitrarySample1}},
+                                               {kTpFL, {kArbitrarySample1}},
+                                               {kTpFR, {kArbitrarySample1}},
+                                               {kTpBL, {kArbitrarySample1}},
+                                               {kTpBR, {kArbitrarySample1}},
+                                               {kTpSiL, {kArbitrarySample1}},
+                                               {kTpSiR, {kArbitrarySample1}}}},
+                         renderer.get(), rendered_samples);
+
+  ASSERT_GT(rendered_samples.size(), k7_1_5_4LFEChannelIndex);
+  EXPECT_THAT(rendered_samples[k7_1_5_4LFEChannelIndex],
               Pointwise(DoubleEq(), {kLFESample}));
 }
 
