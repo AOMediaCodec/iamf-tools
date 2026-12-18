@@ -10,6 +10,36 @@ and this project adheres to
 
 Unreleased changes will be listed here.
 
+## [4.2.0] - 2026-12-18
+
+### Added
+
+-   `IamfDecoderInterface` supports IAMF v2.0.0:
+    -   Add and enable by default `ProfileVersion::kIamfBaseAdvancedProfile`,
+        `ProfileVersion::kIamfAdvanced1Profile`, and
+        `ProfileVersion::kIamfAdvanced2Profile` in
+        `IamfDecoderFactory::Settings::requested_profile_versions`.
+    -   Support decoding and rendering static and dynamic object-based audio
+        elements, including default and animated polar and Cartesian (8-bit and
+        16-bit) object positions.
+    -   Support multi-frame parameter blocks, parameter block gaps, and
+        inter-block linear and Bezier animation for mix gain and object position
+        parameters.
+    -   Support decoding IAMF v2.0.0 expanded loudspeaker layouts (including
+        `7.1.5.4` and `10.2.9.3`), `ElementGainOffsetConfig`,
+        `BinauralFilterProfile`, and `MomentaryLoudness` parameter blocks.
+-   Add `AmbisonicsPreset` proto enums for 4th-order and horizontal mixed-order
+    Ambisonics.
+
+### Fixed
+
+-   Fix `7.1.5.4` channel ordering (`TpC`, `BtFL`/`BtFR`) and LFE gain when
+    rendering `9.1.6` to `7.1.5.4`.
+-   Fix spec compliance for `ElementGainOffsetConfig` range validation (treat
+    `min`/`max` offsets as additive relative to `default_element_gain_offset`).
+-   Improve Ambisonics Opus encoding quality by using low-delay CELT-only mode
+    for scene-based Opus and updated 3OA matrices from `libopus`.
+
 ## [4.1.0] - 2026-11-30
 
 ### Added
@@ -302,7 +332,10 @@ Unreleased changes will be listed here.
     `deprecated_param_definition_type`, `deprecated_loudspeaker_layout` from the
     forked `.protos`.
 
-[Unreleased]: https://github.com/AOMediaCodec/iamf-tools/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/AOMediaCodec/iamf-tools/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/AOMediaCodec/iamf-tools/compare/v4.1.0...v4.2.0
+[4.1.0]: https://github.com/AOMediaCodec/iamf-tools/compare/v4.0.0...v4.1.0
+[4.0.0]: https://github.com/AOMediaCodec/iamf-tools/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/AOMediaCodec/iamf-tools/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/AOMediaCodec/iamf-tools/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AOMediaCodec/iamf-tools/compare/v1.0.0...v2.0.0
