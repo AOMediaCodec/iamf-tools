@@ -76,7 +76,7 @@ clone fdk_aac          https://github.com/mstorsjo/fdk-aac         ee76460efbdb1
 clone loudness_ebur128 https://github.com/google/loudness_ebur128  e9e73147637db60dc742cba8a611a37dd72b14b5 || exit 1
 clone audio_to_tactile https://github.com/google/audio-to-tactile  d3f449fdfd8cfe4a845d0ae244fce2a0bca34a15 || exit 1
 if [ "$ENABLE_ROAR" = "ON" ]; then
-  clone roar           https://github.com/AOMediaCodec/roar        e34c9e9ec7713f9ab0ba5b8c25479f265d036e24 || exit 1
+  clone roar           https://github.com/AOMediaCodec/roar        9db9db327af0e578e0098fa4176cdb98f34b90bb || exit 1
 fi
 
 # ---------- S2: header shims for Bazel-style repo-relative includes ----------
