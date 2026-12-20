@@ -50,6 +50,11 @@ Optional flags:
     default no scan runs: only descriptor OBUs are parsed, so probing is fast
     even on very large files.
 -   `--duration` Shorthand for `--scan=counts`.
+-   `--verify` Path to a reference `UserMetadata` textproto (as consumed by
+    the encoder). Instead of printing a report, the probe checks the parsed
+    file against the reference and exits non-zero if they disagree. See
+    [Verifying against a reference](#verifying-against-a-reference) below.
+    Overrides `--format`.
 
 Example:
 
@@ -66,6 +71,39 @@ bazel-bin/iamf/cli/probe_main \
   --input_filename=input.iamf \
   --duration
 ```
+
+## Verifying against a reference
+
+Pass `--verify=<reference.textproto>` to check a probed file against the
+`UserMetadata` it was encoded from, instead of printing a report:
+
+```
+bazel-bin/iamf/cli/probe_main \
+  --input_filename=encoded.iamf \
+  --verify=source.textproto
+```
+
+The probe converts the descriptor metadata of the reference to OBUs with the
+encoder's converters, probes those OBUs, and compares the two reports. Codec
+Configs, Audio Elements and Mix Presentations are matched by ID. The probe
+compares every descriptor field that the OBUs hold, except:
+
+-   The integrated loudness, the digital peak and the true peak of each
+    layout, which the encoder measures.
+-   The value of the `iamf_encoder` Mix Presentation tag, which holds the
+    version of the encoder.
+
+With `--scan=full` the probe also compares parameter blocks. The encoder
+splits parameter blocks to align them with audio frames, so they are not
+compared one to one. For each `parameter_id` in the reference, the probe
+compares the set of mix gain animation types, the set of demixing modes, and
+the set of recon gain layer counts. Mismatches in the first two are printed as
+the coded values. Parameter values and timing are not
+compared.
+
+The probe prints `OK` and exits with 0 when there are no mismatches. Otherwise
+it lists each mismatch and exits with a non-zero code. It prints an error if
+the reference cannot be read, parsed or converted.
 
 ## Robustness
 
