@@ -1450,11 +1450,20 @@ absl::StatusOr<ProbeReport> ProbeFromBuffer(ReadBitBuffer& read_bit_buffer,
   return report;
 }
 
+// Window of the read bit buffers that `Probe` and `ProbeFile` read through.
+// The window only bounds single-shot loads; multi-byte reads refill it on
+// demand, so the size is a memory/I/O trade-off, not a limit on OBU or
+// descriptor sizes.
+constexpr int64_t kReadWindowBytes = 64 * 1024;
+
 }  // namespace
 
 absl::StatusOr<ProbeReport> Probe(absl::Span<const uint8_t> data,
                                   ProbeOptions options) {
-  auto read_bit_buffer = MemoryBasedReadBitBuffer::CreateFromSpan(data);
+  // Read `data` in place through a window rather than copying it, so a large
+  // input such as a memory-mapped file is not held in memory twice.
+  auto read_bit_buffer =
+      SpanBasedReadBitBuffer::CreateFromSpan(kReadWindowBytes, data);
   if (read_bit_buffer == nullptr) {
     return absl::InternalError("Failed to create read bit buffer");
   }
@@ -1463,12 +1472,8 @@ absl::StatusOr<ProbeReport> Probe(absl::Span<const uint8_t> data,
 
 absl::StatusOr<ProbeReport> ProbeFile(const std::string& path,
                                       ProbeOptions options) {
-  // The window only bounds single-shot loads; multi-byte reads refill it on
-  // demand, so the size is a memory/I/O trade-off, not a limit on OBU or
-  // descriptor sizes.
-  constexpr int64_t kFileWindowBytes = 64 * 1024;
   auto read_bit_buffer =
-      FileBasedReadBitBuffer::CreateFromFilePath(kFileWindowBytes, path);
+      FileBasedReadBitBuffer::CreateFromFilePath(kReadWindowBytes, path);
   if (read_bit_buffer == nullptr) {
     return absl::NotFoundError(
         absl::StrCat("Failed to open file for probing: ", path));

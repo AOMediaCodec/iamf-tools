@@ -54,6 +54,12 @@ struct MemoryPeer : MemoryBasedReadBitBuffer {
   using MemoryBasedReadBitBuffer::LoadBytesToBuffer;
 };
 
+struct SpanPeer : SpanBasedReadBitBuffer {
+  SpanPeer(size_t c, absl::Span<const uint8_t> s)
+      : SpanBasedReadBitBuffer(c, s) {}
+  using SpanBasedReadBitBuffer::LoadBytesToBuffer;
+};
+
 struct FilePeer : FileBasedReadBitBuffer {
   FilePeer(size_t c, int64_t s, std::ifstream&& f)
       : FileBasedReadBitBuffer(c, s, std::move(f)) {}
@@ -63,6 +69,116 @@ struct FilePeer : FileBasedReadBitBuffer {
 TEST(MemoryBasedReadBitBufferTest, LoadBytesToBufferFailsOnOversizedBuffer) {
   EXPECT_THAT(MemoryPeer(4, kThreeBytes).LoadBytesToBuffer(0, 5),
               StatusIs(kInvalidArgument));
+}
+
+TEST(MemoryBasedReadBitBufferTest, SeekSucceedsBeforeAnyTell) {
+  auto rb = MemoryBasedReadBitBuffer::CreateFromSpan(kThreeBytes);
+  ASSERT_NE(rb, nullptr);
+  EXPECT_THAT(rb->Seek(16), IsOk());
+  uint8_t byte = 0;
+  EXPECT_THAT(rb->ReadUnsignedLiteral(8, byte), IsOk());
+  EXPECT_EQ(byte, 0x45);
+}
+
+TEST(SpanBasedReadBitBufferTest, CreateFromSpanFailsWithNegativeCapacity) {
+  EXPECT_THAT(SpanBasedReadBitBuffer::CreateFromSpan(-1, kThreeBytes),
+              ::testing::IsNull());
+}
+
+// A buffer with no capacity cannot load any of a non-empty source.
+TEST(SpanBasedReadBitBufferTest, CreateFromSpanFailsWithZeroCapacity) {
+  EXPECT_THAT(SpanBasedReadBitBuffer::CreateFromSpan(0, kThreeBytes),
+              ::testing::IsNull());
+}
+
+TEST(SpanBasedReadBitBufferTest, CreateFromSpanFailsWithNullData) {
+  const absl::Span<const uint8_t> null_source(nullptr, 3);
+  EXPECT_THAT(SpanBasedReadBitBuffer::CreateFromSpan(4, null_source),
+              ::testing::IsNull());
+}
+
+TEST(SpanBasedReadBitBufferTest, LoadBytesToBufferFailsOnOversizedBuffer) {
+  EXPECT_THAT(SpanPeer(4, kThreeBytes).LoadBytesToBuffer(0, 5),
+              StatusIs(kInvalidArgument));
+}
+
+TEST(SpanBasedReadBitBufferTest, LoadBytesToBufferSucceedsUpToEndOfSource) {
+  EXPECT_THAT(SpanPeer(4, kThreeBytes).LoadBytesToBuffer(1, 2), IsOk());
+}
+
+TEST(SpanBasedReadBitBufferTest, LoadBytesToBufferFailsPastEndOfSource) {
+  EXPECT_THAT(SpanPeer(4, kThreeBytes).LoadBytesToBuffer(1, 3),
+              StatusIs(kInvalidArgument));
+}
+
+TEST(SpanBasedReadBitBufferTest, ReadsSourceInPlace) {
+  std::vector<uint8_t> source = {0x01, 0x02, 0x03, 0x04};
+  auto rb = SpanBasedReadBitBuffer::CreateFromSpan(1, source);
+  ASSERT_NE(rb, nullptr);
+  uint8_t byte = 0;
+  EXPECT_THAT(rb->ReadUnsignedLiteral(8, byte), IsOk());
+  EXPECT_EQ(byte, 0x01);
+
+  // Breaks the "unchanged" contract on purpose to show the buffer refills
+  // from `source` rather than from a copy: byte 3 lies outside the
+  // one-byte window, which holds at most byte 1 after the read above.
+  source[3] = 0xff;
+  EXPECT_THAT(rb->Seek(3 * 8), IsOk());
+  EXPECT_THAT(rb->ReadUnsignedLiteral(8, byte), IsOk());
+  EXPECT_EQ(byte, 0xff);
+}
+
+// Reads the same bytes with `MemoryBasedReadBitBuffer` and with
+// `SpanBasedReadBitBuffer` at several window sizes, using a fixed
+// pseudo-random mix of read widths, byte spans and seeks, and expects the
+// same values, statuses and positions from both.
+TEST(SpanBasedReadBitBufferTest, MatchesMemoryBasedReadBitBuffer) {
+  std::vector<uint8_t> source(257);
+  uint32_t state = 12345;
+  auto next = [&state]() {
+    state = state * 1664525u + 1013904223u;
+    return state >> 16;
+  };
+  for (auto& byte : source) byte = static_cast<uint8_t>(next());
+
+  for (const int64_t capacity : {1, 2, 3, 7, 64}) {
+    auto reference = MemoryBasedReadBitBuffer::CreateFromSpan(source);
+    auto rb = SpanBasedReadBitBuffer::CreateFromSpan(capacity, source);
+    ASSERT_NE(reference, nullptr);
+    ASSERT_NE(rb, nullptr);
+    const int64_t size_bits = static_cast<int64_t>(source.size()) * 8;
+    for (int step = 0; step < 2000; ++step) {
+      SCOPED_TRACE(::testing::Message()
+                   << "capacity=" << capacity << " step=" << step);
+      const uint32_t op = next() % 8;
+      if (op == 0) {
+        // Up to 63 bits past the end, so failing seeks are compared too.
+        const int64_t position =
+            static_cast<int64_t>(next() % (size_bits + 64));
+        EXPECT_EQ(rb->Seek(position).code(), reference->Seek(position).code());
+      } else if (op == 1) {
+        // Byte spans up to 69 bytes, so spans past the end are compared too.
+        std::vector<uint8_t> expected(next() % 70, 0xa5);
+        std::vector<uint8_t> actual(expected.size(), 0xa5);
+        EXPECT_EQ(rb->ReadUint8Span(absl::MakeSpan(actual)).code(),
+                  reference->ReadUint8Span(absl::MakeSpan(expected)).code());
+        EXPECT_EQ(actual, expected);
+      } else {
+        const int num_bits = static_cast<int>(next() % 65);
+        uint64_t expected = 0;
+        uint64_t actual = 0;
+        const absl::Status expected_status =
+            reference->ReadUnsignedLiteral(num_bits, expected);
+        EXPECT_EQ(rb->ReadUnsignedLiteral(num_bits, actual).code(),
+                  expected_status.code());
+        if (expected_status.ok()) {
+          EXPECT_EQ(actual, expected);
+        }
+      }
+      ASSERT_EQ(rb->Tell(), reference->Tell());
+      ASSERT_EQ(rb->NumBytesAvailable(), reference->NumBytesAvailable());
+    }
+  }
 }
 
 TEST(FileBasedReadBitBufferTest, LoadBytesToBufferFailsOnOversizedBuffer) {
@@ -135,6 +251,15 @@ std::unique_ptr<MemoryBasedReadBitBuffer> CreateConcreteReadBitBuffer(
 }
 
 template <>
+std::unique_ptr<SpanBasedReadBitBuffer> CreateConcreteReadBitBuffer(
+    int64_t capacity, absl::Span<const uint8_t> source_data) {
+  // The tests leave `source_data` alive and unchanged for the lifetime of the
+  // buffer. A span-based buffer needs a capacity of at least one byte.
+  return SpanBasedReadBitBuffer::CreateFromSpan(std::max<int64_t>(capacity, 1),
+                                                source_data);
+}
+
+template <>
 std::unique_ptr<FileBasedReadBitBuffer> CreateConcreteReadBitBuffer(
     int64_t capacity, absl::Span<const uint8_t> source_data) {
   // First write the content of `source_data` into a temporary file.
@@ -174,8 +299,8 @@ class ReadBitBufferTest : public ::testing::Test {
 };
 
 using BufferReaderTypes =
-    ::testing::Types<MemoryBasedReadBitBuffer, FileBasedReadBitBuffer,
-                     StreamBasedReadBitBuffer>;
+    ::testing::Types<MemoryBasedReadBitBuffer, SpanBasedReadBitBuffer,
+                     FileBasedReadBitBuffer, StreamBasedReadBitBuffer>;
 TYPED_TEST_SUITE(ReadBitBufferTest, BufferReaderTypes);
 
 TYPED_TEST(ReadBitBufferTest, CreateReadBitBufferSucceeds) {

@@ -299,7 +299,7 @@ class ReadBitBuffer {
   int64_t source_bit_offset_ = 0;
 
   // Specifies whether a position returned by Tell() is valid.
-  bool is_position_valid_;
+  bool is_position_valid_ = true;
 };
 
 /*!\brief Memory-based read bit buffer.
@@ -347,6 +347,62 @@ class MemoryBasedReadBitBuffer : public ReadBitBuffer {
 
   // Source data stored in a vector.
   std::vector<uint8_t> source_vector_;
+};
+
+/*!\brief Span-based read bit buffer.
+ *
+ * Reads caller-owned memory in place.
+ *
+ * The buffer is loaded from `source` only when necessary, and `source` is not
+ * copied. Use it instead of `MemoryBasedReadBitBuffer` for large inputs, such
+ * as a memory-mapped file, where a copy of the whole input would double the
+ * memory the input occupies.
+ *
+ * The caller must keep the memory `source` refers to alive and unchanged for
+ * the lifetime of the instance. Reads touch `source` for the whole lifetime,
+ * not only at construction: when `source` is a file mapping, truncating the
+ * file while the instance is in use can fault (SIGBUS on POSIX).
+ */
+class SpanBasedReadBitBuffer : public ReadBitBuffer {
+ public:
+  /*!\brief Creates an instance of a span-based read bit buffer.
+   *
+   * \param capacity_bytes Capacity of the internal buffer in bytes; must be
+   *        at least 1. Reads spanning more than this are refilled from
+   *        `source` on demand.
+   * \param source Source span from which the buffer will load data. It is
+   *        not copied.
+   * \return Unique pointer of the created instance. `nullptr` if the creation
+   *         fails.
+   */
+  static std::unique_ptr<SpanBasedReadBitBuffer> CreateFromSpan(
+      int64_t capacity_bytes, absl::Span<const uint8_t> source);
+
+  /*!\brief Destructor.*/
+  ~SpanBasedReadBitBuffer() override = default;
+
+ protected:
+  /*!\brief Protected constructor. Called by the factory method.
+   *
+   * \param capacity_bytes Capacity of the internal buffer in bytes.
+   * \param source Source span from which the buffer will load data.
+   */
+  SpanBasedReadBitBuffer(size_t capacity_bytes,
+                         absl::Span<const uint8_t> source);
+
+  /*!\brief Load bytes from the source span to the buffer.
+   *
+   * \param starting_byte Starting byte to load from source.
+   * \param num_bytes Number of bytes to load.
+   * \return `absl::OkStatus()` on success. `absl::InvalidArgumentError()` if
+   *         the start/ending position is invalid.
+   */
+  absl::Status LoadBytesToBuffer(int64_t starting_byte,
+                                 int64_t num_bytes) override;
+
+ private:
+  // Caller-owned source data.
+  absl::Span<const uint8_t> source_;
 };
 
 /*!\brief File-based read bit buffer.

@@ -465,6 +465,47 @@ MemoryBasedReadBitBuffer::MemoryBasedReadBitBuffer(
     : ReadBitBuffer(capacity_bytes, static_cast<int64_t>(source.size()) * 8),
       source_vector_(source.begin(), source.end()) {}
 
+// ----- SpanBasedReadBitBuffer -----
+
+std::unique_ptr<SpanBasedReadBitBuffer> SpanBasedReadBitBuffer::CreateFromSpan(
+    const int64_t capacity_bytes, absl::Span<const uint8_t> source) {
+  // A zero-byte window cannot make progress: the base class's byte loop
+  // would spin forever and single-bit reads would fail a CHECK.
+  if (capacity_bytes < 1) {
+    ABSL_LOG(ERROR) << "SpanBasedReadBitBuffer capacity_bytes must be >= 1.";
+    return nullptr;
+  }
+  if (source.data() == nullptr && !source.empty()) {
+    ABSL_LOG(ERROR) << "SpanBasedReadBitBuffer source has no data pointer.";
+    return nullptr;
+  }
+  return absl::WrapUnique(
+      new SpanBasedReadBitBuffer(static_cast<size_t>(capacity_bytes), source));
+}
+
+absl::Status SpanBasedReadBitBuffer::LoadBytesToBuffer(int64_t starting_byte,
+                                                       int64_t num_bytes) {
+  if (starting_byte < 0 || num_bytes < 0 ||
+      static_cast<uint64_t>(num_bytes) > bit_buffer_.size()) {
+    return absl::InvalidArgumentError(
+        "Invalid source position or destination buffer size");
+  }
+  if (static_cast<uint64_t>(starting_byte) + static_cast<uint64_t>(num_bytes) >
+      source_.size()) {
+    return absl::InvalidArgumentError(
+        "Invalid starting or ending position to read from the span");
+  }
+
+  std::copy(source_.begin() + starting_byte,
+            source_.begin() + starting_byte + num_bytes, bit_buffer_.begin());
+  return absl::OkStatus();
+}
+
+SpanBasedReadBitBuffer::SpanBasedReadBitBuffer(size_t capacity_bytes,
+                                               absl::Span<const uint8_t> source)
+    : ReadBitBuffer(capacity_bytes, static_cast<int64_t>(source.size()) * 8),
+      source_(source) {}
+
 // ----- FileBasedReadBitBuffer -----
 
 std::unique_ptr<FileBasedReadBitBuffer>
