@@ -23,7 +23,6 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
-#include "absl/log/absl_check.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -187,6 +186,14 @@ absl::Status IamfDecoder::DecoderState::CreateObuProcessor() {
     return new_layout.status();
   }
   actual_layout = *new_layout;
+  if (const auto* ss_layout = std::get_if<LoudspeakersSsConventionLayout>(
+          &actual_layout.specific_layout);
+      ss_layout != nullptr) {
+    channel_reorderer = ChannelReorderer::Create(ss_layout->sound_system,
+                                                 channel_rearrangement_scheme);
+  } else {
+    channel_reorderer = std::nullopt;
+  }
 
   // Copy over fields at the end, now that everything is successful.
   obu_processor = std::move(temp_obu_processor);
@@ -248,8 +255,13 @@ IamfStatus DecodeOneTemporalUnit(
     }
     rendered_samples = std::vector(rendered_samples_for_temporal_unit->begin(),
                                    rendered_samples_for_temporal_unit->end());
-    if (channel_reorderer.has_value()) {
-      ABSL_CHECK_OK(channel_reorderer->Reorder(rendered_samples));
+    // Temporal units without audio frames have no channels to reorder.
+    if (channel_reorderer.has_value() && !rendered_samples.empty()) {
+      if (const auto status = channel_reorderer->Reorder(rendered_samples);
+          !status.ok()) {
+        rendered_samples.clear();
+        return AbslToIamfStatus(status);
+      }
     }
   }
   // Empty the buffer of the data that was processed thus far.
@@ -432,14 +444,6 @@ IamfStatus IamfDecoder::Decode(const uint8_t* input_buffer,
   }
 
   // At this stage, we know that we've processed all descriptor OBUs.
-  if (std::holds_alternative<LoudspeakersSsConventionLayout>(
-          state_->actual_layout.specific_layout)) {
-    auto sound_system = std::get<LoudspeakersSsConventionLayout>(
-                            state_->actual_layout.specific_layout)
-                            .sound_system;
-    state_->channel_reorderer = ChannelReorderer::Create(
-        sound_system, state_->channel_rearrangement_scheme);
-  }
   if (state_->rendered_samples.empty()) {
     // We only try to actually decode a temporal unit if we have no currently
     // decoded temporal units. If we do, we'll decode the next temporal unit in

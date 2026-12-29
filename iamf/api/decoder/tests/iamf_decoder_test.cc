@@ -12,6 +12,7 @@
 
 #include "iamf/api/decoder/iamf_decoder.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -1547,6 +1548,97 @@ TEST(SignalEndOfDecoding, SucceedsWithNoTemporalUnits) {
                                           output_data.size(), bytes_written)
                   .ok());
   EXPECT_EQ(bytes_written, 0);
+}
+
+TEST(SignalEndOfDecoding, ReordersSamplesWhenAllDataIsInFirstDecodeCall) {
+  std::vector<uint8_t> source_data = GenerateBasicDescriptorObus();
+  const AudioFrameObu audio_frame(ObuHeader(), kFirstSubstreamId,
+                                  kEightSampleAudioFrame);
+  const auto temporal_unit = SerializeObusExpectOk({&audio_frame});
+  source_data.insert(source_data.end(), temporal_unit.begin(),
+                     temporal_unit.end());
+
+  const auto decode_in_chunks = [&](api::ChannelOrdering channel_ordering,
+                                    size_t chunk_size) {
+    const api::IamfDecoder::Settings settings = {
+        .requested_mix = {.output_layout =
+                              api::OutputLayout::kItu2051_SoundSystemJ_4_7_0},
+        .channel_ordering = channel_ordering,
+    };
+    std::unique_ptr<api::IamfDecoder> decoder;
+    EXPECT_TRUE(api::IamfDecoder::Create(settings, decoder).ok());
+    if (decoder == nullptr) {
+      return std::vector<uint8_t>{};
+    }
+    for (size_t i = 0; i < source_data.size(); i += chunk_size) {
+      EXPECT_TRUE(decoder
+                      ->Decode(source_data.data() + i,
+                               std::min(chunk_size, source_data.size() - i))
+                      .ok());
+    }
+    EXPECT_TRUE(decoder->SignalEndOfDecoding().ok());
+    // 8 samples, 32-bit ints, 7.1.4.
+    std::vector<uint8_t> output_data(8 * 4 * 12);
+    size_t bytes_written = 0;
+    EXPECT_TRUE(decoder
+                    ->GetOutputTemporalUnit(output_data.data(),
+                                            output_data.size(), bytes_written)
+                    .ok());
+    EXPECT_EQ(bytes_written, output_data.size());
+    return output_data;
+  };
+
+  const auto single_call_output = decode_in_chunks(
+      api::ChannelOrdering::kOrderingForAndroid, source_data.size());
+  EXPECT_EQ(single_call_output,
+            decode_in_chunks(api::ChannelOrdering::kOrderingForAndroid, 1));
+  EXPECT_NE(single_call_output,
+            decode_in_chunks(api::ChannelOrdering::kIamfOrdering,
+                             source_data.size()));
+}
+
+TEST(SignalEndOfDecoding,
+     SucceedsWithReorderingWhenLastTemporalUnitHasNoAudioFrames) {
+  const api::IamfDecoder::Settings settings = {
+      .requested_mix = {.output_layout =
+                            api::OutputLayout::kItu2051_SoundSystemI_0_7_0},
+      .channel_ordering = api::ChannelOrdering::kOrderingForAndroid,
+  };
+  std::unique_ptr<api::IamfDecoder> decoder;
+  ASSERT_TRUE(api::IamfDecoder::Create(settings, decoder).ok());
+  std::vector<uint8_t> source_data = GenerateBasicDescriptorObus();
+  const TemporalDelimiterObu temporal_delimiter_obu((ObuHeader()));
+  const auto temporal_delimiter =
+      SerializeObusExpectOk({&temporal_delimiter_obu});
+  source_data.insert(source_data.end(), temporal_delimiter.begin(),
+                     temporal_delimiter.end());
+  ASSERT_TRUE(decoder->Decode(source_data.data(), source_data.size()).ok());
+  ASSERT_TRUE(decoder->IsDescriptorProcessingComplete());
+
+  // The stream is truncated after a parameter block, before any audio frame.
+  constexpr auto kParameterBlockObu = std::to_array<uint8_t>({
+      kObuIaParameterBlock << 3,
+      // `obu_size`.
+      7,
+      // `parameter_id` (`kCommonMixGainParameterId`).
+      0xe7,
+      0x07,
+      // `duration`.
+      kNumSamplesPerFrame,
+      // `constant_subblock_duration`.
+      kNumSamplesPerFrame,
+      // `animation_type` (step).
+      0,
+      // `start_point_value`.
+      0,
+      0,
+  });
+  ASSERT_TRUE(
+      decoder->Decode(kParameterBlockObu.data(), kParameterBlockObu.size())
+          .ok());
+
+  EXPECT_TRUE(decoder->SignalEndOfDecoding().ok());
+  EXPECT_FALSE(decoder->IsTemporalUnitAvailable());
 }
 
 TEST(GetSampleRate, ReturnsSampleRateBasedOnCodecConfigObu) {
